@@ -18,6 +18,7 @@ function airStep(T, air, input, dt) {
   air.lat = ((air.lat || 0) + input.steer * STEER * HALF * dt) * Math.pow(.12, dt);
   air.p.x += -v.z / flat * air.lat * dt;
   air.p.z += v.x / flat * air.lat * dt;
+  if (input.dive && !air.dived) { air.dived = true; v.y = Math.min(v.y, -9); }
   v.y -= AIR_GRAV * (input.dive ? 2.8 : 1) * dt;
   const drag = 1 - (input.dive ? .35 : .06) * dt;
   v.x *= drag; v.z *= drag;
@@ -29,7 +30,7 @@ function airStep(T, air, input, dt) {
 
 // Where you would come down if you carried on like this.
 function predict(T, air, input) {
-  const ghost = { p: air.p.clone(), vel: air.vel.clone(), from: air.from, t: air.t, lat: air.lat };
+  const ghost = { p: air.p.clone(), vel: air.vel.clone(), from: air.from, t: air.t, lat: air.lat, dived: air.dived };
   for (let i = 0; i < 180; i++) {
     const r = airStep(T, ghost, input, 1 / 30);
     if (r !== 'fly') return r === 'splash' ? null : { ...r, p: ghost.p };

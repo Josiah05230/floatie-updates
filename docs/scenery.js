@@ -119,10 +119,10 @@ function buildScene(T, time, theme, sky) {
   function lip(from, to, side) {
     const round = 8, pos = [], col = [], idx = [];
     for (let i = from; i <= to; i++) {
-      const F = at(i * STEP), centre = surface(i * STEP, side * RIM, -.12);
+      const F = at(i * STEP), centre = surface(i * STEP, side * RIM, -.5);
       const c = (i >> 1) % 2 ? white : accent;
       for (let j = 0; j <= round; j++) {
-        const t = j / round * Math.PI * 2, v = centre.clone().addScaledVector(F.right, Math.cos(t) * .34).addScaledVector(F.up, Math.sin(t) * .34);
+        const t = j / round * Math.PI * 2, v = centre.clone().addScaledVector(F.right, Math.cos(t) * .6).addScaledVector(F.up, Math.sin(t) * .6);
         pos.push(v.x, v.y, v.z);
         col.push(c.r, c.g, c.b);
       }
@@ -134,6 +134,17 @@ function buildScene(T, time, theme, sky) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function cap(from, to, side) {
+    const pos = [], idx = [];
+    for (let i = from; i <= to; i++) for (const lift of [0, -1]) { const v = surface(i * STEP, side * RIM, lift); pos.push(v.x, v.y, v.z); }
+    for (let i = 0; i < to - from; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
@@ -164,11 +175,11 @@ function buildScene(T, time, theme, sky) {
         float fres = pow(1. - clamp(dot(nor, eye), 0., 1.), 3.);
         float glint = pow(max(dot(reflect(-normalize(vec3(.35, .65, -.4)), nor), eye), 0.), 40.);
         float streak = smoothstep(.62, .9, noise(vec2(vSA.x * .22 - uTime * 5., vSA.y * 14.)) * .65 + m * .5);
-        float edge = smoothstep(.6, .84, abs(vSA.y) + (n - .5) * .22);
+        float edge = smoothstep(.54, .68, abs(vSA.y) + (n - .5) * .14);
         vec3 c = mix(tint * .72, tint * 1.25, n);
         c = mix(c, skyc, fres * .65);
-        c = mix(c, vec3(1.), clamp(streak * .85 + edge * .85, 0., 1.)) + glint * .9;
-        gl_FragColor = vec4(c, clamp(.58 + fres * .3 + streak * .3 + edge * .3 + glint, 0., .96));
+        c = mix(c, vec3(1.), clamp(streak * .45 + edge * .55, 0., 1.)) + glint * .5;
+        gl_FragColor = vec4(c, clamp(.4 + fres * .25 + streak * .2 + edge * .25 + glint * .6, 0., .9));
         #include <fog_fragment>
       }`,
   }));
@@ -185,17 +196,22 @@ function buildScene(T, time, theme, sky) {
     let j = i + 1;
     while (j < N && pts[j].tube === pts[i].tube && j - i < 40) j++;
     add(sheet(i, j, -RIM, RIM, 20, 0, { uv: true }), paint);
-    add(sheet(i, j, -RIM, RIM, 10, -.4), shell);
+    add(sheet(i, j, -RIM, RIM, 20, -1), shell);
     add(lip(i, j, -1), trim);
     add(lip(i, j, 1), trim);
+    add(cap(i, j, -1), shell);
+    add(cap(i, j, 1), shell);
     if (pts[i].tube) {
       add(sheet(i, j, RIM, Math.PI * 2 - RIM, 20, 0), glass).renderOrder = 3;
       for (let k = i; k <= j; k += 3) hoops.push(k * STEP);
     }
-    add(sheet(i, j, -.88, .88, 12, .22, { sa: true }), water).renderOrder = 1;
+    add(sheet(i, j, -.68, .68, 12, .22, { sa: true }), water).renderOrder = 1;
     i = j;
   }
 
+  // Joints bolted round the outside every 24 m, where the legs meet them.
+  const joints = [];
+  for (let i = 4; i < N; i += 8) joints.push(i);
   const dummy = new THREE.Object3D();
   const many = (geo, mat, list, setup, colorOf) => {
     if (!list.length) return null;
@@ -218,10 +234,17 @@ function buildScene(T, time, theme, sky) {
   const forward = s => at(s).fwd;
   const facing = lift => (d, item) => { d.position.copy(surface(item.s, item.a, lift)); d.lookAt(d.position.clone().add(forward(item.s))); };
 
+  const rib = new THREE.TorusGeometry(HALF + 1.05, .38, 8, 32, RIM * 2);
+  rib.rotateZ(-Math.PI / 2 - RIM);
+  many(rib, shiny({ color: 0xf4f7fb }), joints, (d, i) => { d.position.copy(surface(i * STEP, Math.PI, HALF)); d.lookAt(d.position.clone().add(forward(i * STEP))); });
+
+  // A ring you have just swum through would fill the screen, so rings vanish when they get that near the camera.
+  const nearFade = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'void main() {\n  if (vFogDepth < 10.) discard;'); }; return own(m); };
+
   // Tube ribs, boost rings, buoys, ramps.
   many(new THREE.TorusGeometry(HALF + .05, .22, 8, 40), shiny({ color: accent }), hoops, (d, s) => { d.position.copy(surface(s, Math.PI, HALF)); d.lookAt(d.position.clone().add(forward(s))); });
-  many(new THREE.TorusGeometry(1.25, .22, 12, 32), own(new THREE.MeshBasicMaterial({ color: 0xffe95c })), boosts, facing(1.3));
-  many(new THREE.TorusGeometry(1.25, .55, 8, 32), own(new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: .3, depthWrite: false })), boosts, facing(1.3));
+  many(new THREE.TorusGeometry(1.25, .22, 12, 32), nearFade(new THREE.MeshBasicMaterial({ color: 0xffe95c })), boosts, facing(1.3));
+  many(new THREE.TorusGeometry(1.25, .55, 8, 32), nearFade(new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: .3, depthWrite: false })), boosts, facing(1.3));
   many(new THREE.SphereGeometry(.8, 20, 14), shiny({ color: 0xff4040 }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, .7)));
   many(new THREE.TorusGeometry(.8, .24, 10, 24), shiny(), buoys, (d, b) => { d.position.copy(surface(b.s, b.a, .7)); d.rotation.x = Math.PI / 2; });
   many(new THREE.ConeGeometry(.25, .7, 10), shiny({ color: 0xffd23f }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, 1.7)));
@@ -236,7 +259,7 @@ function buildScene(T, time, theme, sky) {
   // Bunting on poles along the open slide, so the speed shows.
   const poles = [];
   for (let i = 4; i < N - 4; i += 5) if (!pts[i].tube) for (const side of [-1, 1]) poles.push({ s: i * STEP, side, i });
-  const post = p => surface(p.s, p.side * RIM, -.1).addScaledVector(at(p.s).right, p.side * .35);
+  const post = p => surface(p.s, p.side * RIM, -.6).addScaledVector(at(p.s).right, p.side * .4);
   many(new THREE.CylinderGeometry(.07, .09, 2.4, 6), shiny({ color: 0xf2f4f8 }), poles, (d, p) => { d.position.copy(post(p)); d.position.y += 1.2; });
   const flag = new THREE.ConeGeometry(.42, 1.1, 3);
   flag.rotateZ(-Math.PI / 2); flag.scale(1, 1, .12);
@@ -244,15 +267,17 @@ function buildScene(T, time, theme, sky) {
     (d, p) => { d.position.copy(post(p)); d.position.y += 2.15; d.lookAt(d.position.clone().add(at(p.s).right)); d.position.addScaledVector(forward(p.s), -.5); },
     (p, n) => PARTY[(p.i / 5 + n) % PARTY.length | 0]);
 
-  // Supports.
+  // Legs from each joint down into the sea, left out where they would poke through slide lower down.
   const ground = minY - 30;
-  const legs = pts.map((q, i) => ({ q, i })).filter(o => o.i % 12 === 6);
-  many(new THREE.CylinderGeometry(.45, .75, 1, 10), shiny({ color: 0xeef3f7, roughness: .5 }), legs, (d, { q }) => {
-    const h = Math.min(60, q.p.y - ground);
-    d.position.set(q.p.x, q.p.y - h / 2 - .8, q.p.z);
+  const legs = joints.map(i => pts[i]).filter(q => !pts.some(o => o.p.y < q.p.y - 4 && Math.hypot(o.p.x - q.p.x, o.p.z - q.p.z) < HALF + 2.5));
+  const pale = shiny({ color: 0xdfe7ee, roughness: .55 });
+  many(new THREE.CylinderGeometry(.8, 1.3, 1, 14), pale, legs, (d, q) => {
+    const h = q.p.y - 1 - ground;
+    d.position.set(q.p.x, ground + h / 2, q.p.z);
     d.scale.set(1, h, 1);
   });
-  many(new THREE.TorusGeometry(.75, .18, 8, 16), shiny({ color: accent }), legs, (d, { q }) => { d.position.set(q.p.x, q.p.y - 6, q.p.z); d.rotation.x = Math.PI / 2; });
+  many(new THREE.CylinderGeometry(2.2, 1, 1.6, 14), pale, legs, (d, q) => d.position.set(q.p.x, q.p.y - 1.9, q.p.z));
+  many(new THREE.CylinderGeometry(3, 3.4, 1.4, 20), shiny({ color: accent }), legs, (d, q) => d.position.set(q.p.x, ground + .5, q.p.z));
 
   // Toys and islands floating beside the course, never in the way of it.
   const spotsBy = [[], [], [], []];

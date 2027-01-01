@@ -18,8 +18,18 @@ function rng(seed) {
   };
 }
 
+// Each kind of track draws its pieces from its own bag.
+const TRACKS = {
+  Classic: ['straight', 'bend', 'bend', 'bend', 'hairpin', 'hairpin', 'spiral', 'drop', 'tube', 'snake', 'ramp', 'ramp'],
+  Twisty: ['bend', 'bend', 'hairpin', 'hairpin', 'hairpin', 'snake', 'snake', 'snake', 'spiral', 'ramp'],
+  Drops: ['straight', 'bend', 'bend', 'drop', 'drop', 'drop', 'drop', 'hairpin', 'ramp'],
+  Tunnels: ['tube', 'tube', 'tube', 'tube', 'bend', 'hairpin', 'spiral', 'ramp'],
+  Jumps: ['straight', 'bend', 'bend', 'ramp', 'ramp', 'ramp', 'ramp', 'hairpin', 'drop'],
+  Coaster: ['waves', 'waves', 'waves', 'bend', 'bend', 'hairpin', 'spiral', 'drop', 'ramp'],
+};
+
 // Lay pieces end to end; a piece that would run into earlier slide is thrown out.
-function layout(rand, samples) {
+function layout(rand, samples, bag) {
   const out = [], marks = [], names = [];
   const cur = { x: 0, y: 900, z: 0, h: 0, slope: .22, turn: 0 };
   const between = (a, b) => a + rand() * (b - a);
@@ -41,6 +51,7 @@ function layout(rand, samples) {
     if (kind === 'drop') return { n: between(9, 14), turn: 0, slope: .8 };
     if (kind === 'tube') return { n: between(16, 26), turn: between(-.06, .06), slope: .3, tube: true };
     if (kind === 'snake') return { n: 30, turn: .09 * dir, slope: .2, wave: 10 };
+    if (kind === 'waves') return { n: between(22, 32), turn: between(.02, .04) * dir, slope: .2, humps: true };
     return { n: 10, turn: 0, slope: .14, ramp: true };
   }
   function lay(p) {
@@ -49,7 +60,7 @@ function layout(rand, samples) {
     for (let k = 0; k < n; k++) {
       const want = p.wave && (k / p.wave | 0) % 2 ? -p.turn : p.turn;
       s.turn += (want - s.turn) * .18;
-      s.slope += (p.slope - s.slope) * .22;
+      s.slope += ((p.humps ? ((k / 5 | 0) % 2 ? .55 : .02) : p.slope) - s.slope) * .22;
       s.h += s.turn;
       const l = Math.hypot(1, s.slope);
       if (!clear(s.x, s.y, s.z, made)) return false;
@@ -63,7 +74,6 @@ function layout(rand, samples) {
     return true;
   }
   lay({ n: 16, turn: 0, slope: .22 });
-  const bag = ['straight', 'bend', 'bend', 'bend', 'hairpin', 'hairpin', 'spiral', 'drop', 'tube', 'snake', 'ramp', 'ramp'];
   let last = '';
   while (out.length < samples) {
     let done = false;
@@ -80,10 +90,10 @@ function layout(rand, samples) {
   return { out, marks, names };
 }
 
-function makeTrack(seed, samples = SAMPLES) {
+function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
   const rand = rng(seed);
   let plan = null;
-  while (!plan) plan = layout(rand, samples);
+  while (!plan) plan = layout(rand, samples, TRACKS[kind] || TRACKS.Classic);
   const N = plan.out.length - 1, length = N * STEP, worldUp = new THREE.Vector3(0, 1, 0);
   const pts = plan.out.map(q => {
     const l = Math.sqrt(1 - q.slope * q.slope);

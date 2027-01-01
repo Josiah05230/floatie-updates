@@ -45,6 +45,7 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 #results ol{list-style:none;display:flex;flex-direction:column;gap:6px}
 #results li{display:flex;justify-content:space-between;background:#1F2125;border-radius:12px;padding:10px 12px}
 #results li.me{outline:2px solid #4CC38A}
+#rnew{color:#fff;font-weight:700;text-shadow:0 1px 4px #000}
 #jump{position:fixed;right:18px;bottom:calc(28px + env(safe-area-inset-bottom));display:none;width:var(--hop,96px);height:var(--hop,96px);border-radius:50%;border:3px solid #fff;font-size:22px;color:#fff;text-shadow:0 2px 3px #000;background:linear-gradient(to top,rgba(76,195,138,.9) var(--full,100%),rgba(11,11,13,.5) var(--full,100%))}
 #pop{position:fixed;left:0;right:0;top:18%;text-align:center;font-size:38px;text-shadow:0 3px 0 #000;pointer-events:none}
 .looks{display:flex;gap:6px;overflow-x:auto;touch-action:pan-x;width:100%}
@@ -72,6 +73,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 .seg{display:flex;gap:6px}
 .seg button{flex:1;min-height:44px;padding:8px;min-width:0}
 .seg button.sel{border:2px solid #4CC38A}
+#track{flex-wrap:wrap}
+#track button{flex:1 0 30%}
 #rings{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
 #rings button{min-height:44px;padding:0;font-size:12px}
 #rings button.sel{border:4px solid #fff}
@@ -116,13 +119,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <h1 id="rtitle">Results</h1>
   <div class="panel"><ol id="rlist"></ol></div>
   <div id="rnew" class="small"></div>
+  <button id="splash">Keep splashing</button>
   <button class="go" id="again">Continue</button>
 </div>
 
 <div class="screen" id="settings">
   <div class="panel set">
     <h2>Controls</h2>
-    <label>Steering <output id="o-steer"></output></label><input type="range" id="steer" min="50" max="250" step="10">
+    <label>Turn speed <output id="o-turn"></output></label><input type="range" id="turn" min="50" max="150" step="10">
     <label>Hop button size <output id="o-hop"></output></label><input type="range" id="hop" min="72" max="144" step="8">
     <label>Hop button side</label><div class="seg" id="side"></div>
   </div>
@@ -149,6 +153,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
     <label>Racers (bots fill in) <output id="o-field"></output></label><input type="range" id="field" min="2" max="12" step="1">
     <label>Bot skill</label><div class="seg" id="skill"></div>
     <label>Slide length</label><div class="seg" id="len"></div>
+    <label>Track</label><div class="seg" id="track"></div>
   </div>
   <button id="defaults">Reset to normal</button>
   <button class="go" id="set-close">Done</button>
