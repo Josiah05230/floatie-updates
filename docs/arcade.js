@@ -101,7 +101,7 @@ function miniStart(m, group) {
   scene.add(group);
   for (const e of m.ents) {
     const car = newCar(e);
-    car.shadow.visible = car.wake.visible = false;
+    car.shadow.visible = false;
     race.cars.set(e.id, car);
     group.add(car.mesh);
   }

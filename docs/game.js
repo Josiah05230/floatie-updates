@@ -462,6 +462,7 @@ function clientGot(m) {
     const c = race.cars.get(m.id);
     if (!c) return;
     race.group.remove(c.mesh);
+    c.trail?.dispose();
     race.cars.delete(m.id);
     $('bar').querySelector(`[data-id="${m.id}"]`)?.remove();
   }
@@ -538,6 +539,8 @@ function swim(car, steer, dash, dt) {
     if (out > 0) { o.vx -= 2 * out * nx; o.vz -= 2 * out * nz; o.h = Math.atan2(o.vx, o.vz); }
   }
 }
+const leaveFoam = (car, dt, on) => (car.trail ||= TRAIL(scene)).update(dt, on, car.mesh.position, car.mesh.quaternion,
+  car.boost ? 1.1 : .8, car.boost ? 0xffe95c : 0xf2fcff);
 const side = new THREE.Vector3(), nose = new THREE.Vector3();
 function placeInPool(car, dt) {
   const o = car.pool, n = o.net;
@@ -555,8 +558,7 @@ function placeInPool(car, dt) {
   car.body.rotation.set(0, 0, 0);
   car.body.position.y = Math.sin(clock.value * 5 + o.turn) * .08;
   car.shadow.visible = false;
-  car.wake.visible = race.wet;
-  car.wake.scale.y = .5;
+  leaveFoam(car, dt, race.wet && Math.hypot(o.vx, o.vz) > 3);
   if (Math.random() < dt * 12) spray.burst(car.mesh.position, 1, 0xe8fbff, 3);
 }
 function leavePool() {
@@ -572,8 +574,7 @@ function newCar(e) {
   car.body = RACERS.make(e.skin, e.ring, e.face, e.ride);
   car.body.scale.setScalar(1.3);                    // big, easy-to-read floaties
   car.shadow = FX_MESH.shadow();
-  car.wake = FX_MESH.wake();
-  car.mesh.add(car.body, car.shadow, car.wake);
+  car.mesh.add(car.body, car.shadow);
   return car;
 }
 const r1 = x => Math.round(x * 100) / 100;
@@ -623,6 +624,7 @@ function endRace() {
   $('nosignal').style.display = 'none';
   if (!race) return;
   scene.remove(race.group);
+  for (const c of race.cars.values()) c.trail?.dispose();
   race.group.userData.dispose();
   if (race.mini) miniEnd();
   race = null;
@@ -715,9 +717,16 @@ function place(car, dt) {
   car.body.rotation.y = car.stun ? Math.sin(car.stun * 40) * .6 : 0;
   car.body.position.y = air ? 0 : Math.sin(clock.value * 11 + car.s) * .05;     // bobbing on the water
   car.shadow.visible = !air;
-  car.wake.visible = !air && race.live && race.wet;
-  car.wake.scale.y = .5 + Math.min(1.3, (car.v || 20) / 30);
-  if (!air && race.live && Math.random() < dt * 30) spray.burst(car.mesh.position, car.boost ? 3 : 1, car.boost ? 0xffe95c : 0xe8fbff, 4);
+  leaveFoam(car, dt, !air && race.live && race.wet);
+  if (!air && race.live) {
+    // Thrown out both sides, harder when turning or boosting.
+    const fast = Math.min(1, (car.v || 20) / 40), carve = Math.abs(car.va || 0);
+    if (Math.random() < dt * (28 + carve * 40)) {
+      const out = Math.random() < .5 ? -1 : 1;
+      tmp.set(out * .9, 0, .3).applyQuaternion(car.mesh.quaternion);
+      spray.burst(tmp.multiplyScalar(1.1).add(car.mesh.position), car.boost ? 4 : 2, car.boost ? 0xffe95c : 0xe8fbff, 2.5 + fast * 3 + carve * 2);
+    }
+  }
   if (car.foam) {
     const f = car.foam.userData;
     f.left -= dt;
@@ -780,7 +789,7 @@ function raceTick(now, dt) {
     if (me.event === 'splash' && race.game === 'last') toHost({ t: 'out' });
     if (!race) return;
     if (me.event === 'splash') { pop('Missed!', '#ff8a8a'); spray.burst(at, 60, 0xe8fbff, 12); race.shake = .5; }
-    if (me.event === 'land') spray.burst(at, 35, 0xe8fbff, 8);
+    if (me.event === 'land') { spray.burst(at, 35, 0xe8fbff, 8); if (race.wet) spray.ring(at, me.mesh.quaternion); }
     if (me.event === 'bump') race.shake = .3;
     if (me.event === 'item') {
       const got = useItem(me, ![...race.cars.values()].some(c => c !== me && progress(c) > progress(me)));
@@ -1459,7 +1468,6 @@ function demoTick(dt) {
   car.mesh.quaternion.setFromRotationMatrix(basis);
   car.mesh.rotateZ(Math.sin(demo.s / 17) * .35);
   car.body.rotation.y = Math.PI + Math.sin(clock.value * .8) * .35;          // turned to face you
-  car.wake.visible = false;
   camera.position.copy(car.mesh.position).addScaledVector(F.fwd, 7.5).addScaledVector(F.up, 3.2).addScaledVector(F.right, 1.2);
   camera.lookAt(tmp.copy(car.mesh.position).addScaledVector(F.up, .4));
   if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }

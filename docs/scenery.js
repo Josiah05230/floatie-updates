@@ -1,7 +1,7 @@
 // Everything you see of a race course: slide, water, and the world round it. Nothing here changes the physics.
 'use strict';
 
-// Soft round shadow and foam trail that every floatie drags along.
+// Soft round shadow under every floatie.
 function canvasTexture(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -11,7 +11,7 @@ function canvasTexture(w, h, draw) {
   return t;
 }
 const FX_MESH = (() => {
-  let shadow, wake;
+  let shadow;
   const flat = (geo, map, opacity) => {
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, transparent: true, opacity, depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
@@ -27,20 +27,6 @@ const FX_MESH = (() => {
       });
       const m = flat(new THREE.PlaneGeometry(2.3, 2.3), shadow, .8);
       m.position.y = .22;
-      return m;
-    },
-    wake() {
-      wake ||= canvasTexture(64, 256, g => {
-        for (let i = 0; i < 260; i++) {
-          const y = Math.random() ** 1.6 * 256, side = i % 2 ? 1 : -1;
-          g.fillStyle = `rgba(255,255,255,${(1 - y / 256) * .8})`;
-          g.beginPath();
-          g.arc(32 + side * (9 + y / 14) + (Math.random() - .5) * 9, y, 1.5 + Math.random() * 4 * (1 - y / 300), 0, 7);
-          g.fill();
-        }
-      });
-      const m = flat(new THREE.PlaneGeometry(2.6, 6), wake, .95);
-      m.position.set(0, .27, 3.4);     // behind the floatie (racers face -z)
       return m;
     },
   };
@@ -176,7 +162,8 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
       void main() {
         vSA = sa;
         vec3 p = position;
-        p.y += sin(sa.x * 1.3 - uTime * 9. + sa.y * 5.) * .09 + sin(sa.x * .6 - uTime * 6. - sa.y * 9.) * .07;
+        p.y += sin(sa.x * 1.3 - uTime * 9. + sa.y * 5.) * .09 + sin(sa.x * .6 - uTime * 6. - sa.y * 9.) * .07
+             + sin(sa.x * 3.1 - uTime * 17. + sa.y * 13.) * .03;
         vW = (modelMatrix * vec4(p, 1.)).xyz;
         vec4 mvPosition = viewMatrix * vec4(vW, 1.);
         gl_Position = projectionMatrix * mvPosition;
@@ -187,15 +174,20 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
       ${NOISE_GLSL}
       void main() {
         vec2 q = vec2(vSA.x * .55 - uTime * 7., vSA.y * 5.);
-        float n = noise(q), m = noise(q * 2.7 + vec2(-uTime * 5., 3.));
-        vec3 nor = normalize(vec3((n - .5) * .9, 1., (m - .5) * .9)), eye = normalize(cameraPosition - vW);
+        float n = noise(q), m = noise(q * 2.7 + vec2(-uTime * 5., 3.)), fine = noise(q * 6.5 + vec2(-uTime * 11., 9.));
+        vec3 nor = normalize(vec3((n - .5) * .8 + (fine - .5) * .6, 1., (m - .5) * .8 + (fine - .5) * .5)), eye = normalize(cameraPosition - vW);
         float fres = pow(1. - clamp(dot(nor, eye), 0., 1.), 3.);
-        float glint = pow(max(dot(reflect(-normalize(vec3(.35, .65, -.4)), nor), eye), 0.), 40.);
-        float streak = smoothstep(.62, .9, noise(vec2(vSA.x * .22 - uTime * 5., vSA.y * 14.)) * .65 + m * .5);
-        float edge = smoothstep(.54, .68, abs(vSA.y) + (n - .5) * .14);
-        vec3 c = mix(tint * .72, tint * 1.25, n);
-        c = mix(c, skyc, fres * .65);
-        c = mix(c, vec3(1.), clamp(streak * .45 + edge * .55, 0., 1.)) + glint * .5;
+        float spec = max(dot(reflect(-normalize(vec3(.35, .65, -.4)), nor), eye), 0.);
+        float glint = pow(spec, 90.) * 1.6 + pow(spec, 16.) * .18;
+        // long foam streaks, broken into bubbles, and froth along both walls
+        float streak = smoothstep(.6, .86, noise(vec2(vSA.x * .22 - uTime * 5., vSA.y * 14.)) * .65 + m * .5) * (.55 + fine * .8);
+        float edge = smoothstep(.5, .68, abs(vSA.y) + (n - .5) * .18 + (fine - .5) * .1) * (.65 + fine * .6);
+        // bright net of light dancing on the bed under the water
+        vec2 w = vec2(vSA.x * .9 - uTime * 4.5, vSA.y * 7.) + vec2(m, n) * 1.4;
+        float net = pow(1. - abs(noise(w) - noise(w * 1.7 + 4.2)), 9.);
+        vec3 c = mix(tint * .62, tint * 1.3, smoothstep(.15, .85, n * .7 + m * .3));
+        c = mix(c, skyc, fres * .65) + net * .22;
+        c = mix(c, vec3(1.), clamp(streak * .38 + edge * .65, 0., 1.)) + glint * .6;
         gl_FragColor = vec4(c, clamp(.4 + fres * .25 + streak * .2 + edge * .25 + glint * .6, 0., .9) * thick);
         #include <fog_fragment>
       }`,
