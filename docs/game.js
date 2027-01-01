@@ -768,7 +768,7 @@ function place(car, dt) {
   }
   const F = T.at(car.s), air = car.air ? car.air.p : car.flying;
   const was = car.mesh.position.clone();
-  car.mesh.position.copy(air || T.surface(car.s, car.a, .1));
+  car.mesh.position.copy(air || T.surface(car.s, car.a, .1).addScaledVector(T.at(car.s).up, T.kick(car.s)));
   basis.makeBasis(F.right, F.up, F.fwd.clone().negate());
   car.mesh.quaternion.setFromRotationMatrix(basis);
   if (!air) car.mesh.rotateZ(car.a);

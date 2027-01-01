@@ -118,7 +118,7 @@ function step(T, car, input, dt, others, skill = 1) {
     if (!F.tube && car.va * Math.sign(car.a) > 1.7 && car.s < T.length - 60) { car.event = 'hop'; return launch(T, car, 7); }
     car.a = Math.sign(car.a) * rim; car.va *= -.35;
   }
-  T.ramps.forEach(s => { if (!car.air && was <= s && car.s > s && Math.abs(car.a) < .65) { car.event = 'hop'; launch(T, car, 14); } });
+  T.ramps.forEach(s => { if (!car.air && was <= s && car.s > s) { car.event = 'hop'; launch(T, car, 14); car.air.p.addScaledVector(T.at(s).up, T.kick(s)); } });
   T.boosts.forEach((b, i) => {
     if (!car.hit.has(i) && !T.taken.has(i) && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .42) {
       car.hit.add(i); T.taken.add(i); car.took = i; car.boost = 1.5; car.cool = 0; car.event = 'boost';
@@ -153,6 +153,12 @@ function botDrive(T, car, bot, dt, others = []) {
     // Dive once diving would still come down somewhere further on.
     const p = predict(T, car.air, { steer: 0, dive: true }, 1 / 30);     // rough is fine for bots
     input.dive = !!p && p.s > car.air.from + 40;
+    // If flying on like this misses, or another line goes further, turn that way.
+    let best = predict(T, car.air, { steer: 0, dive: false }, 1 / 30)?.s || 0;
+    for (const steer of [-.5, .5, -1, 1]) {
+      const q = predict(T, car.air, { steer, dive: false }, 1 / 30);
+      if (q && q.s > best + 12) { best = q.s; input.steer = steer; input.dive = false; }
+    }
     return input;
   }
   if (bot.t <= 0) {

@@ -83,7 +83,7 @@ const NOISE_GLSL = `
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`;
 
 function buildScene(T, time, theme, sky, world = WORLDS[0]) {
-  const { N, pts, length, ramps, boosts, buoys, at, surface, rand, minY } = T;
+  const { N, pts, length, kick, ramps, boosts, buoys, at, surface, rand, minY } = T;
   if (world.floor) theme = world.floor;                 // a place of its own paints its own run
   const group = new THREE.Group(), owned = [];
   const own = x => { owned.push(x); return x; };
@@ -264,13 +264,30 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   many(new THREE.SphereGeometry(.8, 20, 14), shiny({ color: 0xff4040 }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, .7)));
   many(new THREE.TorusGeometry(.8, .24, 10, 24), shiny(), buoys, (d, b) => { d.position.copy(surface(b.s, b.a, .7)); d.rotation.x = Math.PI / 2; });
   many(new THREE.ConeGeometry(.25, .7, 10), shiny({ color: 0xffd23f }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, 1.7)));
-  const wedges = [];
-  for (const s of ramps) for (let k = -3; k <= 3; k++) wedges.push({ s, a: k * .19, k });
-  many(new THREE.BoxGeometry(.9, .24, 4.5), shiny(), wedges, (d, w) => {
-    d.position.copy(surface(w.s - 2, w.a, .7));
-    d.lookAt(d.position.clone().add(forward(w.s)));
-    d.rotateZ(w.a); d.rotateX(-.3);
-  }, w => w.k & 1 ? 0x20242c : 0xffd23f);
+  // Each ramp is one smooth sheet from wall to wall that curls up to a bright lip.
+  for (const s of ramps) {
+    const rows = 10, cols = 28, pos = [], col = [], idx = [], lip = [];
+    const point = (u, j) => {
+      const d = s - KICK_LONG * (1 - u), a = -RIM + 2 * RIM * j / cols;
+      return surface(d, a, .12).addScaledVector(at(d).up, kick(d));
+    };
+    const blue = new THREE.Color(0x1f8fe0), white = new THREE.Color(0xf4fbff), gold = new THREE.Color(0xffd23f);
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      // Arrows pointing up the ramp; flat colour per tile so the edges stay crisp.
+      const c = i === rows - 1 ? gold : (i + Math.abs(j - (cols - 1) / 2) * .5 | 0) % 4 < 2 ? blue : white;
+      const quad = [point(i / rows, j), point(i / rows, j + 1), point((i + 1) / rows, j), point((i + 1) / rows, j + 1)];
+      const n = pos.length / 3;
+      for (const v of quad) { pos.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); }
+      idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    group.add(new THREE.Mesh(g, shiny({ vertexColors: true, side: THREE.DoubleSide })));
+    for (let j = 0; j <= cols; j++) lip.push(point(1, j));
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lip), 60, .28, 10), shiny({ color: 0xffd23f })));
+  }
 
   const ground = minY - 30;                 // the sea
 

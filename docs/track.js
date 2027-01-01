@@ -5,6 +5,7 @@ const HALF = 4.4;        // radius of the pipe
 const RIM = 1.22;        // radians up an open wall
 const TUBE_RIM = 2.7;    // how far round you can ride inside a tube
 const STEP = 3;          // metres between samples
+const KICK_LONG = 9, KICK_HIGH = 1.8;   // ramp size
 const SAMPLES = 620;     // about 1.9 km
 
 function rng(seed) {
@@ -80,10 +81,15 @@ function layout(rand, samples, bag) {
     for (let tries = 0; tries < 25 && !done; tries++) {
       const kind = bag[rand() * bag.length | 0];
       if (kind === last && kind !== 'bend') continue;
-      const at = out.length;
+      const at = out.length, before = { ...cur };
       if (!lay(piece(kind))) continue;
+      // Every ramp has somewhere to come down: a long open run that may curve away, so steer in the air.
+      if (kind === 'ramp') {
+        const mark = out.length - 2;
+        if (!lay({ n: 34, turn: between(-.02, .02), slope: .22 })) { out.length = at; Object.assign(cur, before); continue; }
+        if (mark < samples - 22) marks.push(mark * STEP);
+      }
       done = true; last = kind; names.push(kind);
-      if (kind === 'ramp' && out.length < samples - 20) marks.push((out.length - 2) * STEP);
     }
     if (!done) return null;      // boxed in: start over
   }
@@ -130,6 +136,12 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
     return F.p.addScaledVector(F.right, Math.sin(a) * r).addScaledVector(F.up, HALF - Math.cos(a) * r);
   }
 
+  // How far the ramp has lifted you off the slide floor at this point.
+  function kick(s) {
+    for (const r of ramps) if (s <= r && s > r - KICK_LONG) return KICK_HIGH * (1 - (r - s) / KICK_LONG) ** 2;
+    return 0;
+  }
+
   // Which bit of open slide is a falling racer touching? Looks at the whole track.
   const CELL = 12, grid = new Map();
   pts.forEach((q, i) => {
@@ -152,6 +164,6 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
     return best;
   }
 
-  const mesh = (time, theme, sky, world) => buildScene({ N, pts, length, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky, world);
-  return { length, minY, taken: new Set(), pieces: plan.names, boosts, buoys, items, ramps, at, surface, landing, mesh };
+  const mesh = (time, theme, sky, world) => buildScene({ N, pts, length, kick, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky, world);
+  return { length, minY, taken: new Set(), pieces: plan.names, boosts, buoys, items, ramps, kick, at, surface, landing, mesh };
 }
