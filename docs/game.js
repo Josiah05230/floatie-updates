@@ -196,11 +196,13 @@ function hostGot(id, m) {
     }
     const w = winsOf(k);
     const ok = RACERS.byId[m.skin] && RACERS.earned(RACERS.byId[m.skin], w, playsOf(k));
+    if (!H.players.has(id)) toOne(id, { t: 'chatlog', list: CHAT.history() });
     H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
     rejoin(id, k);
     return sendLobby();
   }
+  if (m.t === 'chat') { const msg = CHAT.host(id, H.players.get(id), m); if (msg) toAll(msg); return; }
   const e = racerOf(id);
   if (m.t === 'pool') return toAll({ t: 'pool', id: e ? e.id : id, p: m.p });
   if (m.t === 'leave' && !e) return toAll({ t: 'left', id });
@@ -382,7 +384,11 @@ function clientGot(m) {
     store.set('record', { wins: Math.max(myWins, r.wins || 0), plays: Math.max(myPlays, r.plays || 0) });
     drawGrid(); drawLooks();
   }
+  if (m.t === 'chat') CHAT.add(m);
+  if (m.t === 'chatlog') CHAT.reset(m.list);
   if (m.t === 'lobby') {
+    CHAT.company(m.players.length);
+    for (const p of m.players) if (p.id !== myId) CHAT.remember(p.face);
     // Back from a dropped signal to find the race went on without us.
     if (!HOST && answered && race && race.offline) {
       if (race.over || (race.done && m.racing)) race.offline = 0;
@@ -883,6 +889,7 @@ function raceTick(now, dt) {
 
 // ---------- screens ----------
 function show(id) {
+  CHAT.place(id);
   for (const s of ['menu', 'results']) $(s).classList.toggle('on', s === id);
   $('hud').style.display = id ? 'none' : 'flex';
   $('quit').style.display = id ? 'none' : 'block';
@@ -1137,6 +1144,12 @@ $('own').hidden = !(ONLINE && !HOST);
 $('own').onclick = () => { location.search = location.protocol === 'https:' ? '' : Q.has('online') && !window.Android ? 'online=1' : 'host=1'; };
 $('inv-close').onclick = () => $('invite').classList.remove('on');
 
+// A friend's link opened in the browser of a phone that has the app: one tap moves over to it.
+$('in-app').hidden = !(!window.Android && !HOST && ROOM && location.protocol === 'https:' && /Android/.test(navigator.userAgent));
+$('in-app').onclick = () => {
+  location.href = `intent://join?room=${encodeURIComponent(ROOM)}#Intent;scheme=floatie;package=com.gwt.floatie;S.browser_fallback_url=${encodeURIComponent(WEB + 'get.html')};end`;
+};
+
 // ---------- installing the web version as an app (needs https, so not on the hotspot) ----------
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('no offline copy', e));
 let installer = null;
@@ -1146,7 +1159,7 @@ $('pwa').onclick = () => { if (installer) installer.prompt(); installer = null; 
 
 // ---------- updates between races ----------
 // A newer game is picked up in the menu, between races, without closing it. Friends reload and rejoin.
-const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
+const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'worlds.js', 'chat.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
 const latestVersion = () => fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(Number);
 // The app downloads new files itself; a web page only has to load them again.
 const APP_FILES = !!(window.Android && Android.install) && location.hostname === '127.0.0.1';

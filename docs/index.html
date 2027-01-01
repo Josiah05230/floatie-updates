@@ -67,6 +67,24 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 .look.ride{display:flex;flex-direction:column;align-items:center;min-width:76px;padding:4px}
 .look.ride img{width:56px;height:56px}
 .looks[hidden]{display:none}
+#chat{display:flex;flex-direction:column;gap:6px;width:100%}
+#chat[hidden],#chat-tray[hidden]{display:none}
+#chat-log{display:flex;flex-direction:column;gap:4px;max-height:132px;overflow-y:auto;touch-action:pan-y;text-align:left}
+#chat-log:empty{display:none}
+.msg{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
+.msg b{opacity:.7;font-size:13px}
+.msg .big{font-size:28px}
+.msg img{width:44px;height:44px}
+#chat img.face{border-radius:50%;object-fit:cover}
+#chat-quick,#chat-tray{display:flex;gap:4px}
+#chat-tray{flex-wrap:wrap;max-height:150px;overflow-y:auto;touch-action:pan-y}
+#chat-quick button,#chat-tray button{flex:1 0 44px;min-width:44px;min-height:44px;padding:2px;font-size:22px}
+#chat-quick #chat-more{font-size:13px}
+#chat-tray button{flex-grow:0}
+#chat-tray img{width:40px;height:40px;display:block}
+#chat-line{display:flex;gap:6px}
+#chat-line input{flex:1;min-width:0}
+#chat-line button{flex:0 0 auto;width:auto;min-height:44px;padding:0 14px}
 .look.lock{filter:grayscale(1) brightness(.55)}
 #menu{overflow-y:auto;touch-action:pan-y}
 #menu>*{flex-shrink:0}
@@ -128,6 +146,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   </div>
   <div class="row" id="codeRow" hidden><input id="code" maxlength="5" placeholder="Room code" autocapitalize="characters" autocomplete="off"><button id="code-go">Join friend</button></div>
   <div class="row"><button id="own" hidden>Back to my own game</button></div>
+  <button class="go" id="in-app" hidden>Open in the app</button>
   <button id="pwa" hidden>Install app</button>
   <button id="rejoin" hidden>Join again</button>
   <button class="go" id="start" hidden>Race!</button>
@@ -227,6 +246,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <script src="peerjs.min.js"></script>
 <script src="net.js"></script>
 <script src="selfie.js"></script>
+<script src="chat.js"></script>
 <script src="game.js"></script>
 <script src="arcade.js"></script>
 <script src="pool.js"></script>

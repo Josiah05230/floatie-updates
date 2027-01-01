@@ -1,0 +1,76 @@
+// Between games: typed messages and one-tap reactions (emoji, your racers, selfies).
+'use strict';
+
+const CHAT = (() => {
+  const EMOJI = ['😂', '🔥', '😭', '😡', '👍', '🎉', '💦', '👑'];
+  const isFace = f => typeof f === 'string' && f.length < 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f);
+  const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+  const panel = el('div', { className: 'panel', id: 'chat', hidden: true });
+  const log = el('div', { id: 'chat-log' }), quick = el('div', { id: 'chat-quick' }), tray = el('div', { id: 'chat-tray', hidden: true });
+  const line = el('div', { id: 'chat-line' }), input = el('input', { id: 'chat-text', maxLength: 80, placeholder: 'Say something', autocomplete: 'off' });
+  const say = m => toHost({ t: 'chat', ...m });
+  const typed = () => { const text = input.value.trim(); if (text) say({ text }); input.value = ''; };
+  line.append(input, el('button', { id: 'chat-send', textContent: 'Send', onclick: typed }));
+  input.onkeydown = e => { if (e.key === 'Enter') typed(); };
+  const more = el('button', { id: 'chat-more', textContent: 'More', onclick: () => { tray.hidden = !tray.hidden; if (!tray.hidden) fill(); } });
+  quick.append(...EMOJI.slice(0, 5).map(e => el('button', { textContent: e, onclick: () => say({ emoji: e }) })), more);
+  panel.append(log, quick, tray, line);
+
+  document.getElementById('name').closest('.panel').after(panel);
+  // Everyone's selfies you have played with stay on this phone.
+  function remember(face) {
+    if (!isFace(face) || face === store.get('face', null)) return;
+    const seen = store.get('seen', []);
+    if (seen[0] !== face) store.set('seen', [face, ...seen.filter(f => f !== face)].slice(0, 12));
+  }
+  function fill() {
+    tray.textContent = '';
+    const pic = (src, m, round) => {
+      const b = el('button', { onclick: () => { say(m); tray.hidden = true; } });
+      b.append(el('img', { src, alt: '', className: round ? 'face' : '' }));
+      tray.append(b);
+    };
+    for (const e of EMOJI.slice(5)) tray.append(el('button', { textContent: e, onclick: () => { say({ emoji: e }); tray.hidden = true; } }));
+    const mine = store.get('face', null);
+    for (const f of [mine, ...store.get('seen', [])]) if (isFace(f)) pic(f, { face: f }, true);
+    for (const r of RACERS.list) if (r.id !== 'selfie' && RACERS.earned(r, myWins, myPlays)) pic(thumb(r.id), { racer: r.id });
+  }
+  function add(m) {
+    const row = el('div', { className: 'msg' });
+    row.append(el('b', { textContent: m.name }));
+    if (isFace(m.face)) { remember(m.face); row.append(el('img', { src: m.face, alt: '', className: 'face' })); }
+    else if (m.racer && RACERS.byId[m.racer]) row.append(el('img', { src: thumb(m.racer), alt: RACERS.byId[m.racer].name }));
+    else row.append(el('span', { className: m.emoji ? 'big' : '', textContent: m.emoji || String(m.text || '') }));
+    log.append(row);
+    while (log.children.length > 30) log.firstChild.remove();
+    log.scrollTop = log.scrollHeight;
+  }
+  // Host side: what is allowed through, at most a couple a second from each person.
+  const last = new Map(), kept = [];
+  function host(id, player, m) {
+    const now = performance.now();
+    if (!player || now - (last.get(id) || -1e9) < 500) return null;
+    const out = EMOJI.includes(m.emoji) ? { emoji: m.emoji } : isFace(m.face) ? { face: m.face }
+      : RACERS.byId[m.racer] ? { racer: m.racer } : typeof m.text === 'string' && m.text.trim() ? { text: m.text.trim().slice(0, 80) } : null;
+    if (!out) return null;
+    last.set(id, now);
+    const msg = { t: 'chat', name: player.name, ...out };
+    kept.push(msg);
+    if (kept.length > 12) kept.shift();
+    return msg;
+  }
+  return {
+    EMOJI, add, host, remember,
+    history: () => kept,
+    reset: list => { log.textContent = ''; for (const m of list) add(m); },
+    // Alone there is nobody to talk to.
+    company: n => { panel.hidden = n < 2; },
+    place: screen => {
+      if (screen === 'menu') document.getElementById('name').closest('.panel').after(panel);
+      else if (screen === 'results') document.getElementById('rlist').closest('.panel').after(panel);
+      else return;
+      tray.hidden = true;
+      log.scrollTop = log.scrollHeight;
+    },
+  };
+})();
