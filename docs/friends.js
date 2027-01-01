@@ -110,6 +110,10 @@ const FRIENDS = (() => {
     invited(null);
   }
   const answer = uid => db('DELETE', `invites/${account.uid}/${uid}`);
+  // The app watches for these friends while it is closed.
+  function watch() {
+    if (window.Android && Android.watch && account?.uid) Android.watch(JSON.stringify({ opts: store.get('alerts', {}), key: KEY, db: DB, uid: account.uid, refresh: account.refresh, friends: Object.keys(friends) }));
+  }
   async function refresh() {
     await myCode();
     friends = await db('GET', 'friends/' + account.uid) || {};
@@ -127,8 +131,7 @@ const FRIENDS = (() => {
       if (name && name !== friends[uid].name) { friends[uid].name = name; await db('PATCH', `friends/${account.uid}/${uid}`, { name }); }
     }));
     live = next;
-    // The app watches for these friends while it is closed.
-    if (window.Android && Android.watch) Android.watch(JSON.stringify({ key: KEY, db: DB, uid: account.uid, refresh: account.refresh, friends: Object.keys(friends) }));
+    watch();
     changed();
   }
   async function beat() {
@@ -143,6 +146,7 @@ const FRIENDS = (() => {
     catch (e) { if (!offline) console.warn('friends offline', e.message); offline = true; changed(); }
   }
   return {
+    watch,
     start(opts) {
       account = store.get('account', null);   // here, not above: store comes with game.js, which loads after this file
       room = opts.room; changed = opts.changed; invited = opts.invited;

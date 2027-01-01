@@ -918,6 +918,8 @@ function show(id) {
     $('settings').classList.remove('on');
     $('invite').classList.remove('on');
     $('friends').classList.remove('on');
+    $('outfit').classList.remove('on');
+    $('joiner').classList.remove('on');
     SELFIE.close();
     if (document.activeElement) document.activeElement.blur();
   }
@@ -941,6 +943,7 @@ function showResults(order) {
     li.firstChild.style.whiteSpace = 'pre';
     $('rlist').append(li);
   });
+  $('rlist').classList.toggle('two', order.length > 6);
   $('rtitle').textContent = order[0]?.id === myId ? 'You win!' : 'Results';
   show('results');
   // Wins arrive right after the results.
@@ -950,6 +953,18 @@ function showResults(order) {
     const got = unlocked().filter(r => !before.includes(r));
     $('rnew').textContent = got.length ? 'Unlocked: ' + got.map(r => r.name).join(', ') : '';
   }, 400);
+}
+// Shows one page of a box's children, with arrows under it when there are more.
+function paged(box, per) {
+  const items = [...box.children], pages = Math.ceil(items.length / per);
+  let nav = box.nextElementSibling?.className === 'pager' ? box.nextElementSibling : null;
+  if (!nav) { nav = document.createElement('div'); nav.className = 'pager'; box.after(nav); }
+  const page = box.page = Math.max(0, Math.min(pages - 1, box.page || 0));
+  items.forEach((c, i) => { c.hidden = i < page * per || i >= (page + 1) * per; });
+  nav.hidden = pages < 2;
+  nav.textContent = '';
+  const arrow = (text, by) => Object.assign(document.createElement('button'), { textContent: text, disabled: page + by < 0 || page + by >= pages, onclick: () => { box.page = page + by; paged(box, per); } });
+  nav.append(arrow('‹', -1), `${page + 1} / ${pages}`, arrow('›', 1));
 }
 function drawGrid() {
   const g = $('grid');
@@ -963,8 +978,8 @@ function drawGrid() {
     const face = r.id === 'selfie' && !locked ? store.get('face', null) : null;
     b.innerHTML = `<img src="${thumb(r.id, cfg.ring, face)}" alt=""><span>${locked ? need : r.name}</span>`;
     b.onclick = () => {
-      if (locked) { $('msg').textContent = r.plays ? `Play ${r.plays - myPlays} more to unlock ${r.name}` : `Win ${r.wins - myWins} more to unlock ${r.name}`; return; }
-      $('msg').textContent = '';
+      if (locked) { $('o-msg').textContent = r.plays ? `Play ${r.plays - myPlays} more to unlock ${r.name}` : `Win ${r.wins - myWins} more to unlock ${r.name}`; return; }
+      $('o-msg').textContent = '';
       const wear = () => { skin = r.id; store.set('skin', skin); drawGrid(); drawLooks(); hello(); };
       // The selfie rider takes a picture the first time, and again if tapped while already on.
       if (r.id === 'selfie' && (!face || skin === r.id)) return SELFIE.open(url => { store.set('face', url); wear(); });
@@ -972,6 +987,7 @@ function drawGrid() {
     };
     g.append(b);
   }
+  paged(g, 8);
 }
 const looks = { slide: store.get('slide', 'park'), sky: store.get('sky', 'park'), world: store.get('world', 'water'), ride: store.get('ride', 'tube') };
 const myWorld = () => pickLook(WORLDS, looks.world, lookScore());
@@ -985,12 +1001,13 @@ function drawLooks() {
     b.className = 'look ride' + (looks.ride === x.id ? ' sel' : '') + (locked ? ' lock' : '');
     b.innerHTML = `<img src="${thumb(skin, cfg.ring, skin === 'selfie' ? store.get('face', null) : null, x.id)}" alt=""><span>${locked ? need : x.name}</span>`;
     b.onclick = () => {
-      if (locked) { $('msg').textContent = x.plays ? `Play ${x.plays - myPlays} more races to unlock ${x.name}` : `Win ${x.wins - myWins} more to unlock ${x.name}`; return; }
+      if (locked) { $('o-msg').textContent = x.plays ? `Play ${x.plays - myPlays} more races to unlock ${x.name}` : `Win ${x.wins - myWins} more to unlock ${x.name}`; return; }
       picked('ride', x.id);
       hello();
     };
     rides.append(b);
   }
+  paged(rides, 8);
   for (const [kind, list] of [['world', WORLDS], ['slide', SLIDES], ['sky', SKIES]]) {
     const row = $(kind + 's');
     row.textContent = '';
@@ -1001,14 +1018,28 @@ function drawLooks() {
       b.style.background = `linear-gradient(135deg, ${colors.join(', ')})`;
       b.textContent = locked ? `${x.wins} win${x.wins > 1 ? 's' : ''}` : x.name;
       b.onclick = () => {
-        if (locked) { $('msg').textContent = `Win ${x.wins - myWins} more, or play ${x.wins * 3 - myPlays} more races, to unlock ${x.name}`; return; }
+        if (locked) { $('o-msg').textContent = `Win ${x.wins - myWins} more, or play ${x.wins * 3 - myPlays} more races, to unlock ${x.name}`; return; }
         picked(kind, x.id);
       };
       row.append(b);
     }
+    paged(row, 12);
   }
-  $('slides').hidden = !!myWorld().floor;                // slide paint is for the water park
+  drawTabs();
 }
+let tab = 'Rider';
+function drawTabs() {
+  const slide = !myWorld().floor;                           // slide paint is for the water park
+  if (tab === 'Slide' && !slide) tab = 'World';
+  $('tabs').textContent = '';
+  for (const t of ['Rider', 'Floatie', 'World', 'Slide', 'Sky']) {
+    if (t === 'Slide' && !slide) continue;
+    $('tabs').append(Object.assign(document.createElement('button'), { textContent: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; $('o-msg').textContent = ''; drawTabs(); } }));
+  }
+  for (const p of document.querySelectorAll('[data-tab]')) p.hidden = p.dataset.tab !== tab;
+}
+$('outfit-btn').onclick = () => { drawSettings(); drawGrid(); drawLooks(); $('outfit').classList.add('on'); };
+$('outfit-close').onclick = () => $('outfit').classList.remove('on');
 function drawLobby() {
   const p = $('players');
   p.textContent = '';
@@ -1020,6 +1051,7 @@ function drawLobby() {
     if (o.id !== myId) c.onclick = () => showWho(o);
     p.append(c);
   }
+  $('menu').classList.toggle('crowd', lobby.players.length > 1);
   // The app must not reload for an update while friends are here.
   if (HOST && window.Android && Android.busy) Android.busy(lobby.players.length > 1);
   $('bots').textContent = lobby.bots ? 'Bots on' : 'Bots off';
@@ -1085,8 +1117,10 @@ function drawSettings() {
     b.onclick = () => { setCfg('ring', c); drawGrid(); drawLooks(); hello(); };
     $('rings').append(b);
   }
-  $('raceSet').style.display = HOST ? '' : 'none';
-  $('appSet').style.display = window.Android && Android.check ? '' : 'none';
+  $('hub-races').hidden = !HOST;
+  $('hub-app').hidden = !(window.Android && Android.check);
+  $('hub-alerts').hidden = !(window.Android && Android.alerts);
+  drawAlerts();
   if (window.Android && Android.version) $('ver').textContent = 'App ' + Android.version();
 }
 function setCfg(k, v) {
@@ -1103,8 +1137,52 @@ for (const k of ['turn', 'air', 'hop', 'dist', 'height', 'vol', 'field']) {
   i.onpointercancel = () => { if (was !== undefined) setCfg(k, was); };   // the page took the drag to scroll
 }
 $('vol').onchange = () => { SOUND.start(); SOUND.play('boost'); };
-$('gear').onclick = () => { drawSettings(); $('settings').classList.add('on'); };
-$('set-close').onclick = () => $('settings').classList.remove('on');
+// One page of settings at a time, none long enough to scroll.
+let setPage = null;
+const PAGE_NAMES = { controls: 'Controls', camera: 'Camera', sound: 'Sound and graphics', alerts: 'Alerts', 'who-alerts': 'Friend alerts', races: 'Your races', app: 'Updates' };
+function showPage(name) {
+  setPage = name;
+  $('set-title').textContent = name ? PAGE_NAMES[name] : 'Settings';
+  $('hub').hidden = !!name;
+  for (const p of document.querySelectorAll('[data-page]')) p.hidden = p.dataset.page !== name;
+  $('set-close').textContent = name ? 'Back' : 'Done';
+}
+for (const b of document.querySelectorAll('[data-to]')) b.onclick = () => showPage(b.dataset.to);
+function openSettings(name) { showPage(name); drawSettings(); $('settings').classList.add('on'); }
+$('gear').onclick = () => openSettings(null);
+$('set-close').onclick = () => {
+  if (setPage === 'who-alerts') return showPage('alerts');
+  if (setPage) return showPage(null);
+  $('settings').classList.remove('on');
+};
+const ALERTS = { invite: 'On', playing: 'On', night: 'Off', every: '1 hour', mute: [] };
+const alertPrefs = () => ({ ...ALERTS, ...store.get('alerts', {}) });
+function setAlert(k, v) {
+  store.set('alerts', { ...alertPrefs(), [k]: v });
+  if (SOCIAL) FRIENDS.watch();                              // the app reads these while the game is closed
+  drawAlerts();
+}
+function drawAlerts() {
+  if (!(window.Android && Android.alerts)) return;
+  const prefs = alertPrefs();
+  const seg = (id, options, now, pick) => {
+    $(id).textContent = '';
+    for (const o of options) $(id).append(Object.assign(document.createElement('button'), { textContent: o, className: now === o ? 'sel' : '', onclick: () => pick(o) }));
+  };
+  const on = Android.alertsOn();
+  seg('al-on', ['On', 'Off'], on ? 'On' : 'Off', o => { Android.alerts(o === 'On'); setTimeout(drawAlerts, 500); });
+  // The finer choices are read by app 1.7 and later.
+  $('al-more').hidden = !on || !(parseFloat(Android.version?.()) >= 1.7);
+  for (const [k, options] of [['invite', ['On', 'Off']], ['playing', ['On', 'Off']], ['night', ['On', 'Off']], ['every', ['1 hour', '4 hours', '1 day']]]) seg('al-' + k, options, prefs[k], o => setAlert(k, o));
+  const list = $('al-list'), friends = Object.entries(SOCIAL ? FRIENDS.state().friends : {});
+  list.textContent = friends.length ? '' : 'No friends yet.';
+  for (const [uid, f] of friends) {
+    const muted = prefs.mute.includes(uid);
+    list.append(Object.assign(document.createElement('button'), { textContent: f.name + (muted ? ': off' : ': on'), className: muted ? '' : 'sel', onclick: () => setAlert('mute', muted ? prefs.mute.filter(u => u !== uid) : [...prefs.mute, uid]) }));
+  }
+  if (friends.length) paged(list, 5);
+}
+$('al-friends').onclick = () => showPage('who-alerts');
 $('defaults').onclick = () => { Object.assign(cfg, DEFAULTS); setCfg('turn', cfg.turn); drawGrid(); hello(); };
 // The app answers a check with what happened to the game files, and whether there is a newer app.
 $('check').onclick = () => { $('upd').textContent = 'Checking...'; $('get').hidden = true; Android.check(); };
@@ -1145,7 +1223,15 @@ window.onInvite = info => {                 // called by the app
   }
   if (info.code) line(`<h2>Room code ${info.code}</h2>`, 'Send your friend the link, or they can type the code. Keep this game open while they play.');
   if (info.url) line(`<h2>${info.ssid ? '2. ' : ''}Open the game</h2>` + qr(info.url));
-  if (info.ssid) line('', 'Have the app? Join the WiFi, then tap Join a game. In a browser, if the page will not load, turn mobile data off.');
+  if (info.ssid) {
+    line('', 'Have the app? Join the WiFi, then tap Join. In a browser, if the page will not load, turn mobile data off.');
+    const first = [...box.children].findIndex((c, i) => i && c.tagName === 'H2');
+    const steps = [[...box.children].slice(0, first), [...box.children].slice(first)];
+    const next = document.createElement('button');
+    const step = n => { steps.forEach((els, i) => els.forEach(el => { el.hidden = i !== n; })); next.textContent = n ? 'Back to WiFi' : 'Next: open the game'; next.onclick = () => step(1 - n); };
+    box.append(next);
+    step(0);
+  }
 };
 $('invite-btn').onclick = () => {
   $('invite').classList.add('on');
@@ -1184,10 +1270,13 @@ function sendLink(url) {
   if (go) $('inv').append(Object.assign(document.createElement('button'), { className: 'go', textContent: 'Send the link', onclick: go }));
 }
 $('join').hidden = !(window.Android && Android.join);
-$('join').onclick = () => { $('msg').textContent = 'Looking for the game...'; Android.join(); };
+$('join').onclick = () => { $('joiner').classList.remove('on'); $('msg').textContent = 'Looking for the game...'; Android.join(); };
 window.onJoinFail = () => { $('msg').textContent = "No game found. Join the host's hotspot in WiFi settings first, then try again."; };
 // Online: type a friend's code instead of opening their link.
 $('codeRow').hidden = !(HOST && (ONLINE || window.Android));
+$('join-btn').hidden = $('codeRow').hidden && $('join').hidden;
+$('join-btn').onclick = () => $('joiner').classList.add('on');
+$('join-close').onclick = () => $('joiner').classList.remove('on');
 // Typing a code: shown in capitals, spaces and dashes dropped, and it goes on the last character.
 function codeInput(el, length, go) {
   el.oninput = () => {
@@ -1264,9 +1353,8 @@ function drawFriends() {
   $('friends-btn').classList.toggle('on', playing + asking > 0);
   if (offline) $('f-msg').textContent = 'No connection. Friends need the internet.';
   else if ($('f-msg').textContent.startsWith('No connection')) $('f-msg').textContent = '';
-  const alerts = !!(window.Android && Android.alerts);
-  $('f-alerts').hidden = !alerts;
-  if (alerts) $('f-alert').textContent = Android.alertsOn() ? 'Alerts on' : 'Alerts off';
+  paged(list, Math.max(2, Math.floor((innerHeight - 500) / 60)));
+  $('f-alerts').hidden = !(window.Android && Android.alerts);
 }
 $('friends-btn').onclick = () => {
   const mine = store.get('record', {});
@@ -1288,8 +1376,8 @@ if (SOCIAL) {
       .catch(() => { $('f-msg').textContent = 'No connection. Try again.'; });
   };
   codeInput($('f-add'), 6, () => $('f-go').click());
-  $('f-alert').onclick = () => { Android.alerts(!Android.alertsOn()); setTimeout(drawFriends, 500); };
-  window.onAlerts = drawFriends;
+  $('f-alert').onclick = () => openSettings('alerts');
+  window.onAlerts = drawAlerts;
   // A room can be joined over the internet when we host on the app or the web, or are a guest in it.
   FRIENDS.start({ invited: showInvite, room: () => HOST ? (ONLINE || window.Android ? ROOM : null) : ONLINE ? ROOM : null, changed: () => {
     drawFriends();
@@ -1332,7 +1420,7 @@ function lookForUpdate() {
 }
 setInterval(lookForUpdate, 120000);
 setInterval(() => {
-  const idle = !race && !(HOST && H.race) && $('menu').classList.contains('on') && !$('settings').classList.contains('on') && !$('invite').classList.contains('on') && document.activeElement.tagName !== 'INPUT';
+  const idle = !race && !(HOST && H.race) && $('menu').classList.contains('on') && !$('settings').classList.contains('on') && !$('outfit').classList.contains('on') && !$('joiner').classList.contains('on') && !$('invite').classList.contains('on') && document.activeElement.tagName !== 'INPUT';
   if (appNew && !asked && idle) { asked = true; $('newver').classList.add('on'); }
   if (!staged || !idle) return;
   staged = false;
