@@ -20,9 +20,10 @@ const store = {
 };
 
 // ---------- settings ----------
-const DEFAULTS = { turn: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', cam: 'Calm', items: 'On', ring: null, field: 6, skill: 'Normal', len: 'Normal', track: 'Surprise' };
+const DEFAULTS = { turn: 100, air: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', cam: 'Calm', items: 'On', ring: null, field: 6, skill: 'Normal', len: 'Normal', track: 'Surprise' };
 const TURN = 1.5;   // what 100% turn speed means
 const cfg = { ...DEFAULTS, vol: store.get('sound', 1) ? 100 : 0, ...store.get('cfg', {}) };
+if (!('air' in store.get('cfg', {}))) cfg.air = cfg.turn;     // keeps what they had before the two were split
 const SKILL = { Easy: [.7, .12], Normal: [.84, .14], Hard: [.98, .08] };      // slowest bot, spread
 const LEN = { Short: 380, Normal: 620, Long: 900 };
 
@@ -68,12 +69,16 @@ const thumb = (() => {
   const key = new THREE.DirectionalLight(0xffffff, 1.6);
   key.position.set(2, 3, -3);
   s.add(key);
-  return (id, ring = null) => made[id + ring] || (() => {
-    const m = RACERS.make(id, ring);
+  return (id, ring = null, face = null) => made[id + ring + face] || (() => {
+    const m = RACERS.make(id, ring, face);
     s.add(m);
     r.render(s, c);
     s.remove(m);
-    return made[id + ring] = r.domElement.toDataURL();
+    const url = r.domElement.toDataURL();
+    // A face still loading is not kept; the menu is drawn again when it is ready.
+    if (face && !RACERS.face(face).ok) RACERS.face(face).ready.then(() => { drawGrid(); drawLobby(); });
+    else made[id + ring + face] = url;
+    return url;
   })();
 })();
 
@@ -96,6 +101,7 @@ function connect() {
   ws = ONLINE ? onlineSocket(HOST, ROOM) : new WebSocket(`ws://${location.host}/ws${HOST ? '?host=1' : ''}`);
   ws.onopen = () => { $('msg').textContent = ''; if (!HOST) { answered = false; greet(ws); } };
   ws.onclose = () => {
+    if (kicked) return;
     $('msg').textContent = ONLINE ? 'Cannot reach your friend. Is their game open? Trying again...' : 'Lost the host. Trying again...';
     // Mid-race, keep sliding on this phone and reconnect underneath it.
     if (!HOST) {
@@ -113,10 +119,10 @@ function connect() {
   if (HOST) hello();
 }
 // myConn is what the host calls this connection; myId is our floatie, which outlives a dropped one.
-let answered = false, myConn = null;
+let answered = false, myConn = null, kicked = false;
 // The host may still be loading (it reloads to update), so say hello until it answers.
 function greet(sock) {
-  if (sock !== ws || sock.readyState !== 1 || answered) return;
+  if (kicked || sock !== ws || sock.readyState !== 1 || answered) return;
   hello();
   setTimeout(() => greet(sock), 2000);
 }
@@ -128,10 +134,10 @@ if (BOTH) {
 const key = store.get('key', null) || Math.random().toString(36).slice(2, 12);
 store.set('key', key);
 // Each phone also remembers its own record, so unlocks follow a player to another host.
-const hello = () => toHost({ t: 'hello', key, name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, ...store.get('record', {}) });
+const hello = () => toHost({ t: 'hello', key, name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
 
 // ---------- host ----------
-const H = { players: new Map(), bots: store.get('bots', true), race: null };
+const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set() };
 const winsOf = k => store.get('wins', {})[k] || 0;
 const playsOf = k => store.get('plays', {})[k] || 0;
 // A phone forgets its key when the hotspot's address changes, so the same name gets its wins back.
@@ -154,9 +160,32 @@ function claimWins(k, name) {
 // Lost progress given back, looked up by a hash of the player's name so the name is not published.
 const GIVEN = { 1521185997: 3 };
 const nameHash = n => [...String(n).toLowerCase().replace(/[^a-z]/g, '')].reduce((h, c) => (h * 33 + c.charCodeAt()) >>> 0, 5381);
+// Put someone out of the room. 'moved' means the same person came back on a new connection.
+function kick(id, why) {
+  H.out.add(id);
+  toOne(id, { t: 'kicked', why });
+  H.players.delete(id);
+  const e = racerOf(id);
+  if (e && why !== 'moved') dropRacer(e.id);
+  sendLobby();
+}
+// A new arrival with the same account or name pushes out the older one.
+function dedupe(id, k, name) {
+  const was = H.players.get(id);
+  if (id === 'host' || (was && was.name.toLowerCase() === name)) return;
+  for (const p of [...H.players.values()]) {
+    if (p.id === id || p.id === 'host' || !(p.key === k || (name !== 'player' && p.name.toLowerCase() === name))) continue;
+    const e = racerOf(p.id);
+    if (e) e.key = k;              // the newcomer takes over their floatie
+    kick(p.id, 'moved');
+  }
+}
+const isFace = f => typeof f === 'string' && f.length < 30000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f);
 function hostGot(id, m) {
+  if (H.out.has(id)) return;
   if (m.t === 'hello') {
     const k = String(m.key).slice(0, 20);
+    dedupe(id, k, String(m.name).slice(0, 12).toLowerCase());
     claimWins(k, String(m.name).slice(0, 12).toLowerCase());
     for (const [book, n] of [['wins', Math.max(m.wins | 0, GIVEN[nameHash(m.name)] | 0)], ['plays', m.plays | 0]]) {
       const all = store.get(book, {});
@@ -164,7 +193,7 @@ function hostGot(id, m) {
     }
     const w = winsOf(k);
     const ok = RACERS.byId[m.skin] && RACERS.earned(RACERS.byId[m.skin], w, playsOf(k));
-    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null });
+    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
     rejoin(id, k);
     return sendLobby();
@@ -189,7 +218,7 @@ function hostGone(id) {
 const HOLD = 30000;
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
-const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, lane }) => ({ id, name, skin, ring, lane }));
+const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, face, lane }) => ({ id, name, skin, ring, face, lane }));
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
   if (!e) return;
@@ -209,15 +238,15 @@ function dropRacer(id) {
   sendLobby();
 }
 function sendLobby() {
-  toAll({ t: 'lobby', v: VERSION, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring }) => ({ id, name, skin, ring })) });
+  toAll({ t: 'lobby', v: VERSION, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, face }) => ({ id, name, skin, ring, face })) });
 }
 function hostStart() {
   if (H.race || !H.players.size) return;
   const ents = new Map();
-  for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring });
+  for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring, face: p.face });
   if (H.bots) {
     const [low, spread] = SKILL[cfg.skill];
-    const names = RACERS.list.filter(r => !r.secret).sort(() => Math.random() - .5);
+    const names = RACERS.list.filter(r => !r.secret && r.id !== 'selfie').sort(() => Math.random() - .5);
     for (let i = 0; ents.size < cfg.field; i++) {
       const d = names[i];
       ents.set('bot' + i, { id: 'bot' + i, name: d.name, skin: d.id, bot: { aim: 0, t: 0, skill: low + Math.random() * spread } });
@@ -290,6 +319,16 @@ function hostTick(now, dt) {
 }
 // ---------- client ----------
 function clientGot(m) {
+  if (kicked) return;
+  if (m.t === 'kicked') {
+    kicked = true;
+    if (race) endRace();
+    lobby = { players: [], bots: true, racing: false };
+    show('menu');
+    drawLobby();
+    $('rejoin').hidden = false;
+    return;
+  }
   if (m.t === 'you') {
     answered = true; myConn = m.id; if (!race) myId = m.id; myWins = m.wins; myPlays = m.plays || 0;
     const r = store.get('record', {});
@@ -444,7 +483,7 @@ function leavePool() {
 // ---------- race ----------
 function newCar(e) {
   const car = { id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
-  car.body = RACERS.make(e.skin, e.ring);
+  car.body = RACERS.make(e.skin, e.ring, e.face);
   car.shadow = FX_MESH.shadow();
   car.wake = FX_MESH.wake();
   car.mesh.add(car.body, car.shadow, car.wake);
@@ -511,7 +550,7 @@ let drag = null, keys = 0;
 addEventListener('pointerdown', e => { SOUND.start(); if (race && !e.target.closest('button, .screen') && !drag) drag = { id: e.pointerId, x: e.clientX, last: e.clientX, a: null }; });
 addEventListener('pointermove', e => {
   if (!drag || !race || e.pointerId !== drag.id) return;
-  const width = Math.min(innerWidth, 500), k = TURN * cfg.turn / 100, reach = width * .15 / k;
+  const width = Math.min(innerWidth, 500), k = TURN * (race.cars.get(myId)?.air ? cfg.air : cfg.turn) / 100, reach = width * .15 / k;
   // On the slide, dragging 40% of the screen at 100% takes you from one wall to the other.
   if (drag.a !== null) drag.a = clamp(drag.a + (e.clientX - drag.last) * 2.5 / (width * .4) * k, RIM + .4);
   drag.last = e.clientX;
@@ -589,7 +628,7 @@ function raceTick(now, dt) {
   const beat = Math.max(0, Math.ceil(Math.min(3, left)));
   if (beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
   $('big').textContent = left > 0 ? beat : left > -.8 ? 'GO!' : now < race.splashUntil ? 'Splash!' : '';
-  const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive, turn: TURN * cfg.turn / 100 };
+  const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive, turn: TURN * cfg.air / 100 };
   if (me && left <= 0 && !race.done) {
     step(T, me, input, dt, race.cars.values());
     race.jump = false;
@@ -717,6 +756,12 @@ function show(id) {
   $('hud').style.display = id ? 'none' : 'flex';
   $('quit').style.display = id ? 'none' : 'block';
   $('leaving').classList.remove('on');
+  if (id !== 'menu') {                      // a race starting closes whatever was open on top
+    $('settings').classList.remove('on');
+    $('invite').classList.remove('on');
+    SELFIE.close();
+    if (document.activeElement) document.activeElement.blur();
+  }
   $('bar').style.display = id ? 'none' : 'block';
   $('jump').style.display = id ? 'none' : 'block';
 }
@@ -754,14 +799,15 @@ function drawGrid() {
     if (locked && r.secret) continue;
     b.className = 'tile' + (locked ? ' lock' : '') + (r.id === skin ? ' sel' : '');
     b.dataset.id = r.id;
-    b.innerHTML = `<img src="${thumb(r.id, cfg.ring)}" alt=""><span>${locked ? need : r.name}</span>`;
+    const face = r.id === 'selfie' && !locked ? store.get('face', null) : null;
+    b.innerHTML = `<img src="${thumb(r.id, cfg.ring, face)}" alt=""><span>${locked ? need : r.name}</span>`;
     b.onclick = () => {
       if (locked) { $('msg').textContent = r.plays ? `Play ${r.plays - myPlays} more to unlock ${r.name}` : `Win ${r.wins - myWins} more to unlock ${r.name}`; return; }
       $('msg').textContent = '';
-      skin = r.id;
-      store.set('skin', skin);
-      drawGrid();
-      hello();
+      const wear = () => { skin = r.id; store.set('skin', skin); drawGrid(); hello(); };
+      // The selfie rider takes a picture the first time, and again if tapped while already on.
+      if (r.id === 'selfie' && (!face || skin === r.id)) return SELFIE.open(url => { store.set('face', url); wear(); });
+      wear();
     };
     g.append(b);
   }
@@ -793,18 +839,26 @@ function drawLobby() {
   for (const o of lobby.players) {
     const c = document.createElement('div');
     c.className = 'chip';
-    c.innerHTML = `<img src="${thumb(o.skin, o.ring)}" alt="">`;
+    c.innerHTML = `<img src="${thumb(o.skin, o.ring, o.face)}" alt="">`;
     c.append(o.name);
+    // The host taps a friend once to ask, and again to remove them.
+    if (HOST && o.id !== 'host') c.onclick = () => {
+      if (c.classList.contains('ask')) return kick(o.id, 'host');
+      c.classList.add('ask');
+      c.lastChild.textContent = 'Remove ' + o.name + '?';
+      setTimeout(drawLobby, 3000);
+    };
     p.append(c);
   }
   // The app must not reload for an update while friends are here.
   if (HOST && window.Android && Android.busy) Android.busy(lobby.players.length > 1);
   $('bots').textContent = lobby.bots ? 'Bots on' : 'Bots off';
   $('bots').classList.toggle('on', lobby.bots);
-  if (!HOST) $('msg').textContent = lobby.racing ? 'Race running, you are in the next one' : 'Waiting for the host to start';
+  if (!HOST) $('msg').textContent = kicked ? 'You were removed from the room' : lobby.racing ? 'Race running, you are in the next one' : 'Waiting for the host to start';
   $('start').disabled = lobby.racing;
   $('start').textContent = lobby.racing ? 'Friends are still racing...' : 'Race!';
 }
+$('rejoin').onclick = () => location.reload();
 $('name').addEventListener('change', () => { store.set('name', $('name').value.trim()); hello(); });
 
 function applyCfg() {
@@ -814,7 +868,7 @@ function applyCfg() {
   if (sharp !== sharpest()) { sharp = sharpest(); renderer.setPixelRatio(sharp); resize(); }
 }
 function drawSettings() {
-  for (const k of ['turn', 'hop', 'dist', 'height', 'vol', 'field']) {
+  for (const k of ['turn', 'air', 'hop', 'dist', 'height', 'vol', 'field']) {
     const i = $(k);
     i.value = cfg[k];
     i.style.setProperty('--at', 100 * (cfg[k] - i.min) / (i.max - i.min) + '%');
@@ -845,7 +899,7 @@ function setCfg(k, v) {
   applyCfg();
   drawSettings();
 }
-for (const k of ['turn', 'hop', 'dist', 'height', 'vol', 'field']) $(k).oninput = e => setCfg(k, +e.target.value);
+for (const k of ['turn', 'air', 'hop', 'dist', 'height', 'vol', 'field']) $(k).oninput = e => setCfg(k, +e.target.value);
 $('vol').onchange = () => { SOUND.start(); SOUND.play('boost'); };
 $('gear').onclick = () => { drawSettings(); $('settings').classList.add('on'); };
 $('set-close').onclick = () => $('settings').classList.remove('on');
@@ -934,6 +988,13 @@ $('code-go').onclick = () => {
 $('own').hidden = !(ONLINE && !HOST);
 $('own').onclick = () => { location.search = location.protocol === 'https:' ? '' : Q.has('online') && !window.Android ? 'online=1' : 'host=1'; };
 $('inv-close').onclick = () => $('invite').classList.remove('on');
+
+// ---------- installing the web version as an app (needs https, so not on the hotspot) ----------
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('no offline copy', e));
+let installer = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; $('pwa').hidden = false; });
+window.addEventListener('appinstalled', () => { $('pwa').hidden = true; });
+$('pwa').onclick = () => { if (installer) installer.prompt(); installer = null; $('pwa').hidden = true; };
 
 // ---------- updates between races ----------
 // A newer game is picked up in the menu, between races, without closing it. Friends reload and rejoin.

@@ -32,7 +32,7 @@ function airStep(T, air, input, dt) {
     const hit = T.landing(air.p) || inPool(T, air.p);
     if (hit) return hit;
   }
-  return air.t > 6 || air.p.y < T.minY - 12 ? 'splash' : 'fly';
+  return air.p.y < T.minY - 12 ? 'splash' : 'fly';    // a miss only once you're under the whole world
 }
 
 // Dropping straight into the splash pool past the finish counts too. Same spot as scenery.js builds it.
@@ -44,7 +44,7 @@ function inPool(T, p) {
 // Where you would come down if you carried on like this.
 function predict(T, air, input) {
   const ghost = { p: air.p.clone(), vel: air.vel.clone(), from: air.from, t: air.t, lat: air.lat, dived: air.dived, wings: air.wings };
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 600; i++) {
     const r = airStep(T, ghost, input, 1 / 30);
     if (r !== 'fly') return r === 'splash' ? null : { ...r, p: ghost.p };
   }

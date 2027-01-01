@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Floatie Frenzy</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0B0B0D">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:#0B0B0D;color:#ECEEF1;font:600 16px system-ui,sans-serif;touch-action:none}
@@ -34,6 +36,10 @@ button.on{border-color:#4CC38A}
 #players{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .chip{background:#1F2125;border:1px solid #33363C;border-radius:16px;padding:6px 10px;font-size:14px;display:flex;gap:6px;align-items:center}
 .chip img{width:28px;height:28px}
+#cam-box,#cam-shot{width:min(70vw,300px);height:min(70vw,300px);border-radius:50%;overflow:hidden;border:3px solid #4CC38A;flex:none}
+#cam-box[hidden],#cam-shot[hidden]{display:none}
+#cam-video{width:100%;height:100%;object-fit:cover;transform:scale(-1.25,1.25)}
+.chip.ask{border-color:#ff8a8a;color:#ff8a8a}
 .row{display:flex;gap:8px;width:100%;max-width:440px}
 .row>*{flex:1;min-width:0}
 .row[hidden]{display:none}
@@ -62,7 +68,7 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 .qr{background:#fff;padding:10px;border-radius:16px;width:min(60vw,240px)}
 .qr svg{width:100%;height:auto;display:block;fill:initial}
 .small{color:#9AA0A8;font-size:14px;text-align:center}
-#settings{background:rgba(11,11,13,.97);z-index:5;overflow-y:auto;touch-action:pan-y}
+#selfie,#settings{background:rgba(11,11,13,.97);z-index:5;overflow-y:auto;touch-action:pan-y}
 #settings>*{flex-shrink:0}
 #settings>button{width:100%;max-width:440px}
 #set-close{position:sticky;bottom:0;box-shadow:0 0 0 12px rgba(11,11,13,.9)}
@@ -103,6 +109,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   </div>
   <div class="row" id="codeRow" hidden><input id="code" maxlength="5" placeholder="Room code" autocapitalize="characters" autocomplete="off"><button id="code-go">Join friend</button></div>
   <div class="row"><button id="own" hidden>Back to my own game</button></div>
+  <button id="pwa" hidden>Install app</button>
+  <button id="rejoin" hidden>Join again</button>
   <button class="go" id="start" hidden>Race!</button>
 </div>
 
@@ -132,7 +140,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <div class="screen" id="settings">
   <div class="panel set">
     <h2>Controls</h2>
-    <label>Turn speed <output id="o-turn"></output></label><input type="range" id="turn" min="50" max="150" step="10">
+    <label>Turning on the slide <output id="o-turn"></output></label><input type="range" id="turn" min="50" max="150" step="10">
+    <label>Turning in the air <output id="o-air"></output></label><input type="range" id="air" min="50" max="150" step="10">
     <label>Hop button size <output id="o-hop"></output></label><input type="range" id="hop" min="72" max="144" step="8">
     <label>Hop button side</label><div class="seg" id="side"></div>
   </div>
@@ -167,6 +176,19 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <button class="go" id="set-close">Done</button>
 </div>
 
+<div class="screen" id="selfie">
+  <h1>Selfie</h1>
+  <div id="cam-box"><video id="cam-video" playsinline muted></video></div>
+  <img id="cam-shot" alt="Your cartoon face" hidden>
+  <div class="small" id="cam-msg"></div>
+  <input type="file" id="cam-file" accept="image/*" capture="user" hidden>
+  <button class="go" id="cam-take" style="max-width:300px">Take</button>
+  <button class="go" id="cam-open" style="max-width:300px" hidden>Open camera</button>
+  <button class="go" id="cam-use" style="max-width:300px" hidden>Use it</button>
+  <button id="cam-retake" hidden>Retake</button>
+  <button id="cam-cancel">Cancel</button>
+</div>
+
 <div class="screen" id="invite">
   <div id="inv"></div>
   <button class="go" id="inv-close">Done</button>
@@ -182,6 +204,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <script src="fx.js"></script>
 <script src="peerjs.min.js"></script>
 <script src="net.js"></script>
+<script src="selfie.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

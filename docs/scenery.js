@@ -209,7 +209,7 @@ function buildScene(T, time, theme, sky) {
     i = j;
   }
 
-  // Joints bolted round the outside every 24 m, where the legs meet them.
+  // Joints bolted round the outside every 24 m.
   const joints = [];
   for (let i = 4; i < N; i += 8) joints.push(i);
   const dummy = new THREE.Object3D();
@@ -256,28 +256,7 @@ function buildScene(T, time, theme, sky) {
     d.rotateZ(w.a); d.rotateX(-.3);
   }, w => w.k & 1 ? 0x20242c : 0xffd23f);
 
-  // Bunting on poles along the open slide, so the speed shows.
-  const poles = [];
-  for (let i = 4; i < N - 4; i += 5) if (!pts[i].tube) for (const side of [-1, 1]) poles.push({ s: i * STEP, side, i });
-  const post = p => surface(p.s, p.side * RIM, -.6).addScaledVector(at(p.s).right, p.side * .4);
-  many(new THREE.CylinderGeometry(.07, .09, 2.4, 6), shiny({ color: 0xf2f4f8 }), poles, (d, p) => { d.position.copy(post(p)); d.position.y += 1.2; });
-  const flag = new THREE.ConeGeometry(.42, 1.1, 3);
-  flag.rotateZ(-Math.PI / 2); flag.scale(1, 1, .12);
-  many(flag, own(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })), poles,
-    (d, p) => { d.position.copy(post(p)); d.position.y += 2.15; d.lookAt(d.position.clone().add(at(p.s).right)); d.position.addScaledVector(forward(p.s), -.5); },
-    (p, n) => PARTY[(p.i / 5 + n) % PARTY.length | 0]);
-
-  // Legs from each joint down into the sea, left out where they would poke through slide lower down.
-  const ground = minY - 30;
-  const legs = joints.map(i => pts[i]).filter(q => !pts.some(o => o.p.y < q.p.y - 4 && Math.hypot(o.p.x - q.p.x, o.p.z - q.p.z) < HALF + 2.5));
-  const pale = shiny({ color: 0xdfe7ee, roughness: .55 });
-  many(new THREE.CylinderGeometry(.8, 1.3, 1, 14), pale, legs, (d, q) => {
-    const h = q.p.y - 1 - ground;
-    d.position.set(q.p.x, ground + h / 2, q.p.z);
-    d.scale.set(1, h, 1);
-  });
-  many(new THREE.CylinderGeometry(2.2, 1, 1.6, 14), pale, legs, (d, q) => d.position.set(q.p.x, q.p.y - 1.9, q.p.z));
-  many(new THREE.CylinderGeometry(3, 3.4, 1.4, 20), shiny({ color: accent }), legs, (d, q) => d.position.set(q.p.x, ground + .5, q.p.z));
+  const ground = minY - 30;                 // the sea
 
   // Toys and islands floating beside the course, never in the way of it.
   const spotsBy = [[], [], [], []];

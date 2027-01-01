@@ -65,6 +65,8 @@ const RACERS = (() => {
     cactus(g) { add(g, 'ball', 0x3f9e55, [0, 1.05, 0], [.38, .8, .38]); [-1, 1].forEach(s => { add(g, 'ball', 0x3f9e55, [s * .48, 1.0, 0], [.22, .12, .14]); add(g, 'ball', 0x3f9e55, [s * .62, 1.22, 0], [.13, .3, .13]); }); add(g, 'ball', 0xff77a8, [0, 1.88, 0], [.17, .11, .17]); eyes(g, 1.32, -.35, .14); },
     burger(g) { add(g, 'ball', 0xd9953f, [0, .68, 0], [.6, .24, .6]); add(g, 'cyl', 0x6b3a1c, [0, .9, 0], [.62, .18, .62]); add(g, 'box', 0xffd23f, [0, 1.0, 0], [.92, .05, .92]); add(g, 'cyl', 0x5fc24a, [0, 1.07, 0], [.66, .07, .66]); add(g, 'ball', 0xe8a750, [0, 1.35, 0], [.6, .36, .6]); eyes(g, 1.42, -.57, .19); },
     robot(g) { add(g, 'box', 0x9fb2c4, [0, .65, 0], [.75, .6, .55]); add(g, 'box', 0xc7d6e3, [0, 1.3, 0], [.85, .62, .6]); add(g, 'cyl', 0x5d6b7a, [0, 1.75, 0], [.04, .3, .04]); add(g, 'ball', 0xff3b30, [0, 1.93, 0], .11); [-1, 1].forEach(s => add(g, 'cyl', 0x5d6b7a, [s * .47, 1.3, 0], [.12, .1, .12], [0, 0, 1.57])); eyes(g, 1.38, -.32, .2, .11); add(g, 'box', 0x2b3440, [0, 1.12, -.31], [.4, .08, .03]); },
+    // You: a little swimmer whose head is your cartoon selfie (added in make).
+    selfie(g) { add(g, 'ball', 0x2f7de1, [0, .62, 0], [.4, .48, .34]); [-1, 1].forEach(s => add(g, 'ball', 0xf0c3a0, [s * .58, .95, 0], [.1, .34, .1], [0, 0, -s * .7])); [-1, 1].forEach(s => add(g, 'ball', 0xf0c3a0, [s * .22, .55, -.66], [.13, .12, .2])); },
     // Secret ones, for a lot of wins.
     goldie(g) { critter(g, 0xffbf1f); add(g, 'cone', 0xff7b1c, [0, 1.12, -.52], [.18, .32, .1], [-1.57, 0, 0]); eyes(g, 1.35, -.38, .16); add(g, 'cyl', 0xffe36b, [0, 1.68, 0], [.25, .16, .25]); for (let i = 0; i < 5; i++) { const a = i * Math.PI * .4; add(g, 'cone', 0xffe36b, [Math.cos(a) * .2, 1.86, Math.sin(a) * .2], [.07, .22, .07]); add(g, 'ball', 0xff3b6b, [Math.cos(a) * .24, 1.68, Math.sin(a) * .24], .045); } },
     axolotl(g) { critter(g, 0xffa8c5); [-1, 1].forEach(s => [0, 1, 2].forEach(i => { add(g, 'ball', 0xe8487f, [s * (.48 + (i === 1 ? .08 : 0)), 1.5 - i * .25, 0], [.24, .065, .065], [0, 0, s * (.6 - i * .6)]); add(g, 'ball', 0xff77a8, [s * (.68 + (i === 1 ? .08 : 0)), 1.64 - i * .39, 0], .09); })); eyes(g, 1.3, -.4, .2, .08); add(g, 'box', 0x8a2b4e, [0, 1.08, -.46], [.22, .035, .03]); },
@@ -77,15 +79,49 @@ const RACERS = (() => {
     ['banana', 'Cool Nana', 5, 0x4c8be0], ['octopus', 'Inky', 7, 0xffd23f], ['unicorn', 'Sparkle', 10, 0xff8fd0],
     ['teacat', 'Teacup Cat', 12, 0xff7b1c], ['pickle', 'Sir Pickle', 15, 0xd0262e], ['cloud', 'Puff', 20, 0x7fd4e8],
     ['crab', 'Pinchy', 0, 0xffd60a, false, 1], ['cactus', 'Spike', 0, 0xff2d92, false, 5],
-    ['burger', 'Patty', 0, 0x34c759, false, 15], ['robot', 'Bolts', 0, 0xff9500, false, 30],
+    ['selfie', 'Selfie', 0, 0x0a84ff, false, 3], ['burger', 'Patty', 0, 0x34c759, false, 15], ['robot', 'Bolts', 0, 0xff9500, false, 30],
     ['goldie', 'King Goldie', 50, 0xffbf1f, true], ['axolotl', 'Axel', 100, 0x00c7be, true],
     ['dragon', 'Sir Dragon', 200, 0x7b4fd6, true], ['whale', 'Rainbow Whale', 500, 0xff2d92, true],
   ].map(([id, name, wins, ring, secret, plays]) => ({ id, name, wins, ring, secret, plays }));
   const byId = Object.fromEntries(list.map(r => [r.id, r]));
-  function make(id, colour) {
+  // A face arrives as a small picture; it is rounded off once it has loaded.
+  const faces = {};
+  function face(url) {
+    if (faces[url]) return faces[url];
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const tex = new THREE.CanvasTexture(c), img = new Image();
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const f = faces[url] = { ok: false, tag: new THREE.SpriteMaterial({ map: tex, alphaTest: .5 }) };
+    f.ready = new Promise(done => {
+      img.onload = () => {
+        const x = c.getContext('2d');
+        x.arc(64, 64, 62, 0, 7); x.save(); x.clip(); x.drawImage(img, 0, 0, 128, 128); x.restore();
+        x.lineWidth = 5; x.strokeStyle = '#fff'; x.stroke();
+        tex.needsUpdate = true;
+        f.ok = true;
+        done();
+      };
+      img.onerror = done;
+    });
+    img.src = url;
+    return f;
+  }
+  function make(id, colour, url) {
     const r = byId[id] || list[0];
     const g = new THREE.Group();
     build[r.id](g);
+    if (r.id === 'selfie') {
+      if (url) {
+        // A huge flat head, facing whoever is looking, wobbling like a bobblehead.
+        const f = face(url), head = new THREE.Sprite(f.tag);
+        head.center.set(.5, .12);                // turns about its chin
+        head.position.set(0, .95, 0);
+        head.scale.set(1.7, 1.7, 1);
+        head.onBeforeRender = () => { f.tag.rotation = Math.sin(performance.now() / 170) * .16; };
+        g.add(head);
+      } else { add(g, 'ball', 0xf0c3a0, [0, 1.35, 0], .42); eyes(g, 1.4, -.37, .15); }
+    }
     const ring = new THREE.Mesh(floatRing(colour ?? r.ring), striped);
     ring.position.y = .36; ring.scale.set(.72, .72, .8); ring.rotation.x = Math.PI / 2;
     g.add(ring);
@@ -96,5 +132,5 @@ const RACERS = (() => {
   const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
   // Some racers want wins, some just want you to have played.
   const earned = (r, wins, plays) => r.plays ? plays >= r.plays : wins >= r.wins;
-  return { list, byId, make, colours, earned };
+  return { list, byId, make, face, colours, earned };
 })();

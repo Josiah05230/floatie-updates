@@ -1,0 +1,18 @@
+// Installed web app: always the newest files when online, the last ones seen when not.
+'use strict';
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  const key = url.origin + url.pathname;              // one copy, whatever the room code
+  e.respondWith(caches.open('floatie').then(async cache => {
+    try {
+      const got = await fetch(e.request, { cache: 'no-cache' });
+      if (got.ok) cache.put(key, got.clone());
+      return got;
+    } catch (err) {
+      return (await cache.match(key)) || Promise.reject(err);
+    }
+  }));
+});
