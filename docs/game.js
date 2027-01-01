@@ -144,6 +144,11 @@ const myFriendCode = () => store.get('account', null)?.code || (window.Android &
 // Each phone also remembers its own record, so unlocks follow a player to another host.
 const hello = () => toHost({ t: 'hello', key, fc: myFriendCode(), name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, ride: looks.ride, face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
 
+// Closing or switching apps does not always drop the connection, so a phone on screen says it is here.
+const sayHere = () => { if (!HOST && answered && !kicked && !document.hidden) send({ t: 'here' }); };
+setInterval(sayHere, 3000);
+document.addEventListener('visibilitychange', sayHere);
+
 // ---------- host ----------
 const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide') };
 const winsOf = k => store.get('wins', {})[k] || 0;
@@ -191,6 +196,12 @@ function dedupe(id, k, name) {
 const isFace = f => typeof f === 'string' && f.length < 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f);
 function hostGot(id, m) {
   if (H.out.has(id)) return;
+  const p = H.players.get(id);
+  if (p) p.seen = performance.now();
+  if (m.t === 'here') {
+    if (p) p.beats = true; else toOne(id, { t: 'who' });
+    return;
+  }
   if (m.t === 'hello') {
     const k = String(m.key).slice(0, 20);
     dedupe(id, k, String(m.name).slice(0, 12).toLowerCase());
@@ -230,7 +241,16 @@ function hostGone(id) {
   if (e) e.away = setTimeout(() => dropRacer(e.id), HOLD);
   sendLobby();
 }
-const HOLD = 30000;
+const HOLD = 30000, AWAY = 15000;
+let swept = performance.now();
+setInterval(() => {
+  const now = performance.now(), slept = now - swept > 8000;   // our own screen was off: start counting again
+  swept = now;
+  for (const p of [...H.players.values()]) {
+    if (slept) p.seen = now;
+    else if (p.beats && now - p.seen > AWAY && !racerOf(p.id)) hostGone(p.id);
+  }
+}, 3000);
 // A hoop (number) or mystery box ('i' + number) someone got: gone for everyone.
 function take(k) {
   (H.race.taken ||= new Set()).add(k);
@@ -396,6 +416,7 @@ function clientGot(m) {
     store.set('record', { wins: Math.max(myWins, r.wins || 0), plays: Math.max(myPlays, r.plays || 0) });
     drawGrid(); drawLooks();
   }
+  if (m.t === 'who') hello();
   if (m.t === 'chat') CHAT.add(m);
   if (m.t === 'chatlog') CHAT.reset(m.list);
   if (m.t === 'lobby') {
@@ -1051,6 +1072,7 @@ function drawTabs() {
 $('outfit-btn').onclick = () => { drawSettings(); drawGrid(); drawLooks(); $('outfit').classList.add('on'); };
 $('outfit-close').onclick = () => $('outfit').classList.remove('on');
 function drawLobby() {
+  if (SOCIAL && $('friends').classList.contains('on')) drawFriends();
   const p = $('players');
   p.textContent = '';
   for (const o of lobby.players) {
@@ -1309,7 +1331,7 @@ $('in-app').onclick = () => {
 function join(code) { go((location.protocol === 'https:' ? '' : 'online=1&') + 'room=' + encodeURIComponent(code)); }
 // App 1.5 hands a page change to the browser, but not a reload: change the address first, then reload.
 function go(query) { history.replaceState(null, '', location.pathname + (query && '?' + query)); location.reload(); }
-const invitedNow = new Set(); // friends already invited to this room
+const invitedNow = new Map(); // when each friend was last invited, so a double tap sends once
 // An invite waits until the race is over, then asks.
 function showInvite(v) {
   if (!v || (race && race.live)) return $('invited').classList.remove('on');
@@ -1335,18 +1357,19 @@ function drawFriends() {
   const order = Object.entries(friends).sort(([a], [b]) => !!live[b]?.playing - !!live[a]?.playing);
   for (const [uid, f] of order) {
     const l = live[uid] || {};
-    const here = l.playing && l.room === ROOM;
+    const here = lobby.players.some(p => p.fc && p.fc === f.code);   // who is really here, not what they last reported
+    const elsewhere = l.playing && l.room !== ROOM;
     const remove = button('Remove', () => {
       if (remove.textContent === 'Remove') { remove.textContent = 'Sure?'; return; }
       return FRIENDS.remove(uid);
     });
-    const ask = button('Invite', () => FRIENDS.invite(uid).then(() => { invitedNow.add(uid); drawFriends(); }));
-    if (invitedNow.has(uid)) { ask.textContent = 'Invited'; ask.disabled = true; }
+    const ask = button('Invite', () => FRIENDS.invite(uid).then(() => { invitedNow.set(uid, Date.now()); drawFriends(); setTimeout(drawFriends, 15500); }));
+    if (Date.now() - invitedNow.get(uid) < 15000) { ask.textContent = 'Invited'; ask.disabled = true; }
     const buttons = [];
-    if (l.playing && !here) buttons.push(button('Join', () => join(l.room), 'go'));
+    if (elsewhere && !here) buttons.push(button('Join', () => join(l.room), 'go'));
     if (l.mutual && !here && FRIENDS.room()) buttons.push(ask);
-    if (!(l.playing && !here)) buttons.push(remove);
-    row(f.name, here ? 'In your room' : l.playing ? 'Playing now' : l.mutual ? 'Not playing' : 'Waiting for them to add you', buttons, l.playing);
+    if (!(elsewhere && !here)) buttons.push(remove);
+    row(f.name, here ? 'In your room' : elsewhere ? 'Playing now' : l.mutual ? 'Not in your room' : 'Waiting for them to add you', buttons, l.playing);
   }
   list.hidden = !list.children.length;
   const playing = Object.values(live).filter(l => l.playing && l.room !== ROOM).length;
@@ -1396,7 +1419,7 @@ window.onGoogle = (idToken, why) => {
 };
   window.onAlerts = drawAlerts;
   // A room can be joined over the internet when we host on the app or the web, or are a guest in it.
-  FRIENDS.start({ invited: showInvite, room: () => HOST ? (ONLINE || window.Android ? ROOM : null) : ONLINE ? ROOM : null, changed: () => {
+  FRIENDS.start({ invited: showInvite, room: () => HOST ? (ONLINE || window.Android ? ROOM : null) : ONLINE && answered && !kicked ? ROOM : null, changed: () => {
     drawFriends();
     // The first code arrives after we have already said hello.
     const c = FRIENDS.state().code;
