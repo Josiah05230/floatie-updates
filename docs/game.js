@@ -69,15 +69,15 @@ const thumb = (() => {
   const key = new THREE.DirectionalLight(0xffffff, 1.6);
   key.position.set(2, 3, -3);
   s.add(key);
-  return (id, ring = null, face = null) => made[id + ring + face] || (() => {
-    const m = RACERS.make(id, ring, face);
+  return (id, ring = null, face = null, ride = 'tube') => made[id + ring + face + ride] || (() => {
+    const m = RACERS.make(id, ring, face, ride);
     s.add(m);
     r.render(s, c);
     s.remove(m);
     const url = r.domElement.toDataURL();
     // A face still loading is not kept; the menu is drawn again when it is ready.
     if (face && !RACERS.face(face).ok) RACERS.face(face).ready.then(() => { drawGrid(); drawLobby(); });
-    else made[id + ring + face] = url;
+    else made[id + ring + face + ride] = url;
     return url;
   })();
 })();
@@ -137,7 +137,7 @@ if (BOTH) {
 const key = store.get('key', null) || Math.random().toString(36).slice(2, 12);
 store.set('key', key);
 // Each phone also remembers its own record, so unlocks follow a player to another host.
-const hello = () => toHost({ t: 'hello', key, name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
+const hello = () => toHost({ t: 'hello', key, name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, ride: looks.ride, face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
 
 // ---------- host ----------
 const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide') };
@@ -196,7 +196,7 @@ function hostGot(id, m) {
     }
     const w = winsOf(k);
     const ok = RACERS.byId[m.skin] && RACERS.earned(RACERS.byId[m.skin], w, playsOf(k));
-    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null });
+    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
     rejoin(id, k);
     return sendLobby();
@@ -225,7 +225,7 @@ function hostGone(id) {
 const HOLD = 30000;
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
-const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, face, lane, bot }) => ({ id, name, skin, ring, face, lane, skill: bot?.skill }));
+const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, ride, face, lane, bot }) => ({ id, name, skin, ring, ride, face, lane, skill: bot?.skill }));
 const raceMsg = R => ({ t: 'race', game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, ents: entsMsg(R.ents) });
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
@@ -251,7 +251,7 @@ function sendLobby() {
 function hostStart() {
   if (H.race || !H.players.size) return;
   const ents = new Map();
-  for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring, face: p.face });
+  for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring, ride: p.ride, face: p.face });
   if (H.bots) {
     const [low, spread] = SKILL[cfg.skill];
     const names = RACERS.list.filter(r => !r.secret && r.id !== 'selfie').sort(() => Math.random() - .5);
@@ -536,7 +536,7 @@ function placeInPool(car, dt) {
   car.body.rotation.set(0, 0, 0);
   car.body.position.y = Math.sin(clock.value * 5 + o.turn) * .08;
   car.shadow.visible = false;
-  car.wake.visible = true;
+  car.wake.visible = race.wet;
   car.wake.scale.y = .5;
   if (Math.random() < dt * 12) spray.burst(car.mesh.position, 1, 0xe8fbff, 3);
 }
@@ -550,7 +550,7 @@ function leavePool() {
 // ---------- race ----------
 function newCar(e) {
   const car = { id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
-  car.body = RACERS.make(e.skin, e.ring, e.face);
+  car.body = RACERS.make(e.skin, e.ring, e.face, e.ride);
   car.body.scale.setScalar(1.3);                    // big, easy-to-read floaties
   car.shadow = FX_MESH.shadow();
   car.wake = FX_MESH.wake();
@@ -565,10 +565,10 @@ const pack = c => c.air ? [r1(progress(c)), 0, r1(c.air.p.x), r1(c.air.p.y), r1(
 function startRace(m) {
   endRace();
   dropDemo();
-  const sky = pickLook(SKIES, looks.sky, lookScore()), track = makeTrack(m.seed, m.len, m.kind), group = track.mesh(clock, pickLook(SLIDES, looks.slide, lookScore()), sky);
+  const sky = pickLook(SKIES, looks.sky, lookScore()), track = makeTrack(m.seed, m.len, m.kind), world = myWorld(), group = track.mesh(clock, pickLook(SLIDES, looks.slide, lookScore()), sky, world);
   skyDome.set(sky);
   scene.add(group);
-  race = { game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0 };
+  race = { wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0 };
   for (const e of m.ents) {
     const car = newCar(e);
     race.cars.set(e.id, car);
@@ -690,7 +690,7 @@ function place(car, dt) {
   car.body.rotation.y = car.stun ? Math.sin(car.stun * 40) * .6 : 0;
   car.body.position.y = air ? 0 : Math.sin(clock.value * 11 + car.s) * .05;     // bobbing on the water
   car.shadow.visible = !air;
-  car.wake.visible = !air && race.live;
+  car.wake.visible = !air && race.live && race.wet;
   car.wake.scale.y = .5 + Math.min(1.3, (car.v || 20) / 30);
   if (!air && race.live && Math.random() < dt * 30) spray.burst(car.mesh.position, car.boost ? 3 : 1, car.boost ? 0xffe95c : 0xe8fbff, 4);
   if (car.foam) {
@@ -916,7 +916,7 @@ function showResults(order) {
   $('rtitle').textContent = order[0]?.id === myId ? 'You win!' : 'Results';
   show('results');
   // Wins arrive right after the results.
-  const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays)), ...[...SLIDES, ...SKIES].filter(x => x.wins <= lookScore())];
+  const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays)), ...[...SLIDES, ...SKIES, ...WORLDS].filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];
   const before = unlocked();
   setTimeout(() => {
     const got = unlocked().filter(r => !before.includes(r));
@@ -937,7 +937,7 @@ function drawGrid() {
     b.onclick = () => {
       if (locked) { $('msg').textContent = r.plays ? `Play ${r.plays - myPlays} more to unlock ${r.name}` : `Win ${r.wins - myWins} more to unlock ${r.name}`; return; }
       $('msg').textContent = '';
-      const wear = () => { skin = r.id; store.set('skin', skin); drawGrid(); hello(); };
+      const wear = () => { skin = r.id; store.set('skin', skin); drawGrid(); drawLooks(); hello(); };
       // The selfie rider takes a picture the first time, and again if tapped while already on.
       if (r.id === 'selfie' && (!face || skin === r.id)) return SELFIE.open(url => { store.set('face', url); wear(); });
       wear();
@@ -945,26 +945,41 @@ function drawGrid() {
     g.append(b);
   }
 }
-const looks = { slide: store.get('slide', 'park'), sky: store.get('sky', 'park') };
+const looks = { slide: store.get('slide', 'park'), sky: store.get('sky', 'park'), world: store.get('world', 'water'), ride: store.get('ride', 'tube') };
+const myWorld = () => pickLook(WORLDS, looks.world, lookScore());
 function drawLooks() {
-  for (const [kind, list] of [['slide', SLIDES], ['sky', SKIES]]) {
+  const picked = (kind, id) => { looks[kind] = id; store.set(kind, id); drawLooks(); };
+  const rides = $('rides');
+  rides.textContent = '';
+  for (const x of RACERS.rides) {
+    const b = document.createElement('button'), locked = !RACERS.earned(x, myWins, myPlays);
+    const need = x.plays ? `${x.plays} races` : `${x.wins} win${x.wins > 1 ? 's' : ''}`;
+    b.className = 'look ride' + (looks.ride === x.id ? ' sel' : '') + (locked ? ' lock' : '');
+    b.innerHTML = `<img src="${thumb(skin, cfg.ring, skin === 'selfie' ? store.get('face', null) : null, x.id)}" alt=""><span>${locked ? need : x.name}</span>`;
+    b.onclick = () => {
+      if (locked) { $('msg').textContent = x.plays ? `Play ${x.plays - myPlays} more races to unlock ${x.name}` : `Win ${x.wins - myWins} more to unlock ${x.name}`; return; }
+      picked('ride', x.id);
+      hello();
+    };
+    rides.append(b);
+  }
+  for (const [kind, list] of [['world', WORLDS], ['slide', SLIDES], ['sky', SKIES]]) {
     const row = $(kind + 's');
     row.textContent = '';
     for (const x of list) {
       const b = document.createElement('button'), locked = x.wins > lookScore();
       b.className = 'look' + (pickLook(list, looks[kind], lookScore()) === x ? ' sel' : '') + (locked ? ' lock' : '');
-      const colors = (x.colors || [x.top, x.low]).map(c => '#' + c.toString(16).padStart(6, '0'));
+      const colors = (x.colors || (x.top ? [x.top, x.low] : [x.floor?.colors[0] ?? 0x2fb7c9, x.ground ?? 0x2f7fd6])).map(c => '#' + c.toString(16).padStart(6, '0'));
       b.style.background = `linear-gradient(135deg, ${colors.join(', ')})`;
       b.textContent = locked ? `${x.wins} win${x.wins > 1 ? 's' : ''}` : x.name;
       b.onclick = () => {
         if (locked) { $('msg').textContent = `Win ${x.wins - myWins} more, or play ${x.wins * 3 - myPlays} more races, to unlock ${x.name}`; return; }
-        looks[kind] = x.id;
-        store.set(kind, x.id);
-        drawLooks();
+        picked(kind, x.id);
       };
       row.append(b);
     }
   }
+  $('slides').hidden = !!myWorld().floor;                // slide paint is for the water park
 }
 function drawLobby() {
   const p = $('players');
@@ -972,7 +987,7 @@ function drawLobby() {
   for (const o of lobby.players) {
     const c = document.createElement('div');
     c.className = 'chip';
-    c.innerHTML = `<img src="${thumb(o.skin, o.ring, o.face)}" alt="">`;
+    c.innerHTML = `<img src="${thumb(o.skin, o.ring, o.face, o.ride)}" alt="">`;
     c.append(o.name);
     // The host taps a friend once to ask, and again to remove them.
     if (HOST && o.id !== 'host') c.onclick = () => {
@@ -1019,7 +1034,7 @@ function drawSettings() {
   for (const c of [null, ...RACERS.colours]) {
     const b = Object.assign(document.createElement('button'), { textContent: c === null ? 'Own' : '', className: cfg.ring === c ? 'sel' : '' });
     if (c !== null) b.style.background = '#' + c.toString(16).padStart(6, '0');
-    b.onclick = () => { setCfg('ring', c); drawGrid(); hello(); };
+    b.onclick = () => { setCfg('ring', c); drawGrid(); drawLooks(); hello(); };
     $('rings').append(b);
   }
   $('raceSet').style.display = HOST ? '' : 'none';
@@ -1167,11 +1182,11 @@ setInterval(() => {
 // A slow ride down a slide in your colours, with your floatie, behind the menu.
 let demo = null;
 function demoTick(dt) {
-  const theme = pickLook(SLIDES, looks.slide, lookScore()), sky = pickLook(SKIES, looks.sky, lookScore()), want = theme.id + sky.id + skin + cfg.ring;
+  const theme = pickLook(SLIDES, looks.slide, lookScore()), sky = pickLook(SKIES, looks.sky, lookScore()), want = theme.id + sky.id + looks.world + looks.ride + skin + cfg.ring;
   if (!demo || demo.want !== want) {
     const s = demo ? demo.s : 40;
     dropDemo();
-    const track = makeTrack(7), group = track.mesh(clock, theme, sky), car = newCar({ id: 'demo', skin, ring: cfg.ring, lane: 0 });
+    const track = makeTrack(7), group = track.mesh(clock, theme, sky, myWorld()), car = newCar({ id: 'demo', skin, ring: cfg.ring, ride: looks.ride, lane: 0 });
     group.add(car.mesh);
     skyDome.set(sky);
     scene.add(group);

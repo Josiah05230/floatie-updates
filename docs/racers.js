@@ -107,7 +107,54 @@ const RACERS = (() => {
     img.src = url;
     return f;
   }
-  function make(id, colour, url) {
+  // What they ride. Same size and handling, whatever the shape.
+  function ring(g, geometry, material, flat = .8) {
+    const m = new THREE.Mesh(geometry, material);
+    m.position.y = .36; m.scale.set(.72, .72, flat); m.rotation.x = Math.PI / 2;
+    g.add(m);
+    return m;
+  }
+  const valve = g => add(g, 'cyl', 0xffffff, [.5, .62, .52], [.05, .12, .05], [.5, 0, -.5]);
+  let torus;
+  const rides = [
+    { id: 'tube', name: 'Tube', wins: 0, build(g, c) { ring(g, floatRing(c), striped); valve(g); } },
+    { id: 'donut', name: 'Donut', wins: 0, plays: 3, build(g, c) {
+      torus ||= new THREE.TorusGeometry(1, .4, 16, 48);
+      ring(g, torus, mat(0xd99a55));
+      ring(g, torus, mat(c), .55).position.y = .47;
+      for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; add(g, 'box', [0xffffff, 0xffd23f, 0x4cc3e0, 0x4cc38a][i % 4], [Math.cos(a) * .72, .7, Math.sin(a) * .72], [.17, .05, .05], [0, -a * 3, 0]); }
+    } },
+    { id: 'duck', name: 'Duck', wins: 1, build(g, c) {
+      ring(g, floatRing(0xffd23f), striped);
+      add(g, 'ball', 0xffd23f, [0, .78, -.86], .3); add(g, 'cone', 0xff7b1c, [0, .74, -1.2], [.14, .3, .1], [-Math.PI / 2, 0, 0]);
+      [-1, 1].forEach(s => add(g, 'ball', 0x14161c, [s * .14, .88, -1.1], .05));
+      add(g, 'cone', c, [0, .72, .92], [.2, .4, .2], [.7, 0, 0]);
+    } },
+    { id: 'sled', name: 'Sled', wins: 3, build(g, c) {
+      add(g, 'box', c, [0, .38, .05], [1.25, .14, 1.7]);
+      add(g, 'cyl', c, [0, .5, -.8], [.22, 1.25, .22], [0, 0, Math.PI / 2]);
+      [-1, 1].forEach(s => { add(g, 'box', 0xcdd3dc, [s * .5, .12, .05], [.09, .09, 1.9]); add(g, 'box', 0x8a5a30, [s * .5, .25, .05], [.07, .2, 1.2]); });
+    } },
+    { id: 'box', name: 'Cardboard', wins: 0, plays: 8, build(g, c) {
+      add(g, 'box', 0xb98a55, [0, .22, 0], [1.4, .12, 1.4]);
+      [-1, 1].forEach(s => { add(g, 'box', 0xc99a62, [s * .7, .45, 0], [.08, .45, 1.4]); add(g, 'box', 0xc99a62, [0, .45, s * .7], [1.4, .45, .08]); });
+      add(g, 'box', c, [0, .45, .75], [.5, .22, .02]);
+    } },
+    { id: 'cart', name: 'Coaster Car', wins: 5, build(g, c) {
+      add(g, 'box', c, [0, .42, .1], [1.3, .42, 1.45]);
+      add(g, 'cyl', c, [0, .42, -.62], [.21, 1.3, .36], [0, 0, Math.PI / 2]);
+      add(g, 'box', 0xffd23f, [0, .66, .1], [1.34, .07, 1.47]);
+      add(g, 'box', c, [0, .86, .78], [1.1, .55, .14]);
+      [-1, 1].forEach(s => [-.5, .6].forEach(z => add(g, 'cyl', 0x222428, [s * .68, .2, z], [.2, .14, .2], [0, 0, Math.PI / 2])));
+    } },
+    { id: 'saucer', name: 'Saucer', wins: 10, build(g, c) {
+      add(g, 'ball', 0xbfc6d2, [0, .36, 0], [1.15, .22, 1.15]);
+      add(g, 'ball', c, [0, .25, 0], [.75, .2, .75]);
+      for (let i = 0; i < 8; i++) add(g, 'ball', i % 2 ? 0xffd23f : 0x4cc38a, [Math.cos(i * .785) * 1.05, .42, Math.sin(i * .785) * 1.05], .09);
+    } },
+  ];
+  const rideById = Object.fromEntries(rides.map(r => [r.id, r]));
+  function make(id, colour, url, ride) {
     const r = byId[id] || list[0];
     const g = new THREE.Group();
     build[r.id](g);
@@ -122,15 +169,12 @@ const RACERS = (() => {
         g.add(head);
       } else { add(g, 'ball', 0xf0c3a0, [0, 1.35, 0], .42); eyes(g, 1.4, -.37, .15); }
     }
-    const ring = new THREE.Mesh(floatRing(colour ?? r.ring), striped);
-    ring.position.y = .36; ring.scale.set(.72, .72, .8); ring.rotation.x = Math.PI / 2;
-    g.add(ring);
-    add(g, 'cyl', 0xffffff, [.5, .62, .52], [.05, .12, .05], [.5, 0, -.5]);
+    (rideById[ride] || rides[0]).build(g, colour ?? r.ring);
     return g;
   }
   // Ring colours a player can pick instead of the racer's own.
   const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
   // Some racers want wins, some just want you to have played.
   const earned = (r, wins, plays) => r.plays ? plays >= r.plays : wins >= r.wins;
-  return { list, byId, make, face, colours, earned };
+  return { list, byId, make, face, colours, earned, rides, rideById };
 })();

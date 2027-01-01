@@ -64,6 +64,9 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 .looks{display:flex;gap:6px;overflow-x:auto;touch-action:pan-x;width:100%}
 .look{flex:0 0 auto;min-width:84px;min-height:44px;padding:6px 10px;font-size:13px;text-shadow:0 1px 3px #000,0 0 3px #000}
 .look.sel{border:3px solid #D0262E}
+.look.ride{display:flex;flex-direction:column;align-items:center;min-width:76px;padding:4px}
+.look.ride img{width:56px;height:56px}
+.looks[hidden]{display:none}
 .look.lock{filter:grayscale(1) brightness(.55)}
 #menu{overflow-y:auto;touch-action:pan-y}
 #menu>*{flex-shrink:0}
@@ -113,7 +116,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="panel"><input id="name" maxlength="12" placeholder="Your name"></div>
   <div class="panel"><div id="games"></div><div class="seg" id="levels" hidden></div></div>
   <div class="panel"><div id="grid"></div></div>
-  <div class="panel"><div class="looks" id="slides"></div><div class="looks" id="skys" style="margin-top:6px"></div></div>
+  <div class="panel"><div class="looks" id="rides"></div></div>
+  <div class="panel"><div class="looks" id="worlds"></div><div class="looks" id="slides" style="margin-top:6px"></div><div class="looks" id="skys" style="margin-top:6px"></div></div>
   <div class="panel" id="lobby"><div id="players"></div></div>
   <div id="msg">Connecting...</div>
   <div class="row"><button id="gear">Settings</button></div>
@@ -215,6 +219,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <script src="qrcode.js"></script>
 <script src="racers.js"></script>
 <script src="themes.js"></script>
+<script src="worlds.js"></script>
 <script src="scenery.js"></script>
 <script src="track.js"></script>
 <script src="physics.js"></script>

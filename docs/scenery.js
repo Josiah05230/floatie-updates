@@ -71,6 +71,10 @@ function slideTexture(theme) {
     } else if (theme.pattern === 'dots') {
       for (let y = 32; y < H; y += 64) for (let x = (y % 128 ? 32 : 64); x < W; x += 64) { g.fillStyle = c2; g.beginPath(); g.ellipse(x, y, 7, 11, .3, 0, 7); g.fill(); }
       rect(c3, 0, 0, 34, H); rect(c3, W - 34, 0, 34, H); rect('#f4fff0', 34, 0, 8, H); rect('#f4fff0', W - 42, 0, 8, H);
+    } else if (theme.pattern === 'planks') {
+      for (let y = 0; y < H; y += 32) { rect(y / 32 % 2 ? c2 : c1, 0, y, W, 32); rect(c3, 0, y, W, 3); for (const x of [20, W - 26]) rect(c3, x, y + 13, 6, 6); }
+    } else if (theme.pattern === 'ice') {
+      for (let i = 0; i < 90; i++) rect(i % 3 ? c3 : c2, (i * 97) % W, (i * 211) % H, 2 + i % 5, 20 + (i * 13) % 70);
     } else if (theme.pattern === 'checker') for (let y = 0; y < 16; y++) for (let x = y % 2; x < 8; x += 2) rect(c2, x * 32, y * 32, 32, 32);
     else {
       for (let y = 0; y < H; y += 128) { rect(c2, 0, y, W, 64); rect('rgba(255,255,255,.55)', 0, y + 64, W, 4); }
@@ -92,8 +96,9 @@ const NOISE_GLSL = `
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`;
 
-function buildScene(T, time, theme, sky) {
+function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   const { N, pts, length, ramps, boosts, buoys, at, surface, rand, minY } = T;
+  if (world.floor) theme = world.floor;                 // a place of its own paints its own run
   const group = new THREE.Group(), owned = [];
   const own = x => { owned.push(x); return x; };
   group.userData.dispose = () => owned.forEach(x => x.dispose());
@@ -205,6 +210,7 @@ function buildScene(T, time, theme, sky) {
   const trim = shiny({ vertexColors: true, roughness: .25 });
   const glass = own(new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.colors[0]).lerp(white, .45), transparent: true, opacity: .3, roughness: .05, side: THREE.DoubleSide, depthWrite: false }));
   const hoops = [];
+  const steel = own(new THREE.MeshStandardMaterial({ color: 0xcdd3dc, roughness: .25, metalness: .7, side: THREE.DoubleSide }));
   for (let i = 0; i < N;) {
     let j = i + 1;
     while (j < N && pts[j].tube === pts[i].tube && j - i < 40) j++;
@@ -218,7 +224,8 @@ function buildScene(T, time, theme, sky) {
       add(sheet(i, j, RIM, Math.PI * 2 - RIM, 20, 0), glass).renderOrder = 3;
       for (let k = i; k <= j; k += 3) hoops.push(k * STEP);
     }
-    add(sheet(i, j, -.68, .68, 12, .22, { sa: true }), water).renderOrder = 1;
+    if (!world.floor) add(sheet(i, j, -.68, .68, 12, .22, { sa: true }), water).renderOrder = 1;
+    if (world.rails) for (const a of [-.55, .55]) add(sheet(i, j, a - .035, a + .035, 2, .3), steel);
     i = j;
   }
 
@@ -280,6 +287,41 @@ function buildScene(T, time, theme, sky) {
     if (pts.some(o => o.p.distanceToSquared(p) < 190)) continue;
     spotsBy[n++ % 4].push({ p, r: 2.6 + rand() * 2.4, turn: rand() * 7 });
   }
+  // Another place: its own things, on islands beside the course and dotted over the ground far below.
+  const shapes = {
+    ball: () => new THREE.SphereGeometry(1, 16, 12), dome: () => new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+    box: () => new THREE.BoxGeometry(1, 1, 1), rod: () => new THREE.CylinderGeometry(1, 1, 1, 10), cone: () => new THREE.ConeGeometry(1, 1, 14),
+    loop: () => new THREE.TorusGeometry(1, .14, 8, 28),
+  };
+  const mats = {}, mat = c => mats[c] || (mats[c] = matte(c));
+  const prop = (name, list) => {
+    for (const [shape, colour, at_, size, turn = [0, 0, 0]] of PROPS[name]) {
+      const [sx, sy, sz] = Array.isArray(size) ? size : [size, size, size];
+      many(shapes[shape](), mat(colour), list, (d, o) => {
+        const cos = Math.cos(o.turn), sin = Math.sin(o.turn);
+        d.position.set(o.p.x + (at_[0] * cos + at_[2] * sin) * o.r, o.p.y + at_[1] * o.r, o.p.z + (at_[2] * cos - at_[0] * sin) * o.r);
+        d.rotation.set(turn[0], turn[1] + o.turn, turn[2], 'YXZ');
+        d.scale.set(sx * o.r, sy * o.r, sz * o.r);
+      });
+    }
+  };
+  const spread = (n, r0, r1) => Array.from({ length: n }, () => {
+    const a = rand() * Math.PI * 2, d = r0 + rand() * (r1 - r0);
+    return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: 8 + rand() * 22, y: rand() };
+  });
+  if (world.floor) {
+    const spots = spotsBy.flat(), flat = matte(world.ground), under = matte(new THREE.Color(world.ground).multiplyScalar(.6));
+    many(new THREE.CylinderGeometry(1.5, 1.3, .3, 18), flat, spots, (d, o) => { d.position.copy(o.p); d.position.y -= .15 * o.r; d.scale.setScalar(o.r); });
+    many(new THREE.ConeGeometry(1.3, 1.5, 12), under, spots, (d, o) => { d.position.copy(o.p); d.position.y -= 1.05 * o.r; d.scale.setScalar(o.r); d.rotation.x = Math.PI; });
+    spotsBy.forEach((list, k) => prop(world.props[k], list));
+    const floor = add(new THREE.CircleGeometry(1700, 48), flat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = ground;
+    const below = spread(90, 40, 620).map((o, k) => ({ p: new THREE.Vector3(o.x, ground, o.z), r: 7 + o.y * 12, turn: o.y * 40, k: k % 4 }));
+    world.props.forEach((name, k) => prop(name, below.filter(o => o.k === k)));
+    const far = spread(34, 850, 1150);
+    many(new THREE.ConeGeometry(1, 1, 7), matte(world.hills), far, (d, o) => { d.position.set(o.x, ground + o.r * 3, o.z); d.scale.set(o.r * 7, o.r * 6, o.r * 7); });
+  } else {
   const [isles, airships, ducks, balls] = spotsBy;
   const put = (dy, sx, sy = sx, sz = sx) => (d, o) => { d.position.copy(o.p); d.position.y += dy * o.r; d.scale.set(sx * o.r, sy * o.r, sz * o.r); };
   const sandy = shiny({ color: 0xf6d98f, roughness: .9 }), leaf = matte(0x2fbf62), trunk = matte(0xa6713d);
@@ -337,10 +379,6 @@ function buildScene(T, time, theme, sky) {
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = ground;
 
-  const spread = (n, r0, r1) => Array.from({ length: n }, () => {
-    const a = rand() * Math.PI * 2, d = r0 + rand() * (r1 - r0);
-    return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: 8 + rand() * 22, y: rand() };
-  });
   const land = spread(55, 60, 600);
   const at0 = (dy, sx, sy = sx, sz = sx) => (d, o) => { d.position.set(o.x, ground + dy * o.r, o.z); d.scale.set(sx * o.r, sy * o.r, sz * o.r); };
   many(new THREE.CylinderGeometry(1, 1.3, .16, 20), sandy, land, at0(.05, 1));
@@ -349,6 +387,8 @@ function buildScene(T, time, theme, sky) {
   const peaks = spread(34, 850, 1150);
   many(new THREE.ConeGeometry(1, 1, 7), matte(new THREE.Color(sky.sea).lerp(new THREE.Color(sky.top), .55)), peaks,
     (d, o) => { d.position.set(o.x, ground + o.r * 3, o.z); d.scale.set(o.r * 7, o.r * 6, o.r * 7); });
+
+  }
 
   // Puffy clouds at many heights.
   const puffs = [];
@@ -360,7 +400,7 @@ function buildScene(T, time, theme, sky) {
   // Splash pool, and gates at the start and finish.
   const end = at(length), pool = end.p.clone().addScaledVector(end.fwd, 27);
   pool.y -= 2.5;
-  add(new THREE.CylinderGeometry(28, 28, 2, 48), shiny({ color: 0x35c8ff, roughness: .05 })).position.copy(pool);
+  add(new THREE.CylinderGeometry(28, 28, 2, 48), shiny({ color: world.pool || 0x35c8ff, roughness: world.floor ? .7 : .05 })).position.copy(pool);
   add(new THREE.TorusGeometry(28.5, 2, 12, 64), shiny({ color: accent })).position.copy(pool).y += 1;
   group.children.at(-1).rotation.x = Math.PI / 2;
   for (const [s, color, text] of [[14, 0x4cc38a, 'FLOATIE FRENZY'], [length - 6, 0xff5c8a, 'FINISH']]) {
@@ -368,7 +408,6 @@ function buildScene(T, time, theme, sky) {
     arch.position.copy(surface(s, 0, -.2)).addScaledVector(F.up, 1);
     arch.lookAt(arch.position.clone().add(F.fwd));
     const sign = add(new THREE.PlaneGeometry(9, 1.7), own(new THREE.MeshBasicMaterial({
-      side: THREE.DoubleSide,
       map: own(canvasTexture(640, 120, (g, w, h) => {
         g.fillStyle = '#15161a'; g.fillRect(0, 0, w, h);
         for (let x = 0; x < w; x += 20) for (const y of [0, h - 20]) { g.fillStyle = (x / 20 + (y ? 1 : 0)) % 2 ? '#fff' : '#111'; g.fillRect(x, y, 20, 20); }
@@ -378,6 +417,9 @@ function buildScene(T, time, theme, sky) {
     })));
     sign.position.copy(arch.position).addScaledVector(F.up, HALF + 2.2);
     sign.lookAt(sign.position.clone().sub(F.fwd));
+    const back = sign.clone();
+    back.rotateY(Math.PI);
+    group.add(back);
   }
   return group;
 }
