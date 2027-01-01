@@ -68,6 +68,18 @@ const SOUND = (() => {
   }
   return {
     start,
+    // A note at a set moment from now, for music that has to stay on the beat.
+    note(freq, wait, time, type = 'sine', vol = .1, to = freq) {
+      if (!ctx || !level) return;
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + Math.max(0, wait);
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(to, t + time);
+      g.gain.setValueAtTime(vol * level, t);
+      g.gain.exponentialRampToValueAtTime(.001, t + time);
+      o.connect(g).connect(ctx.destination);
+      o.start(t); o.stop(t + time);
+    },
     volume(v) { level = v; if (!v) this.wind(0); },
     wind(speed) {
       if (!rush) return;

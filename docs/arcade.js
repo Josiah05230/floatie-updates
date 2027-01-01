@@ -1,0 +1,133 @@
+// The arcade: which game the room is playing, and the rules they share for "last one standing".
+// The slide race lives in game.js; Bumper Pool and Splash Beat each have their own file.
+'use strict';
+const GAMES = {
+  slide: { name: 'Slide Race', art: '<path d="M14 2c0 8-9 9-9 15 0 4 4 5 4 5M21 2c0 10-9 10-9 15 0 3 4 5 4 5"/>' },
+  last: { name: 'Last Splash', art: '<path d="M2 15c3-9 9-10 12-6-4 0-4 6 1 6 2 0 4-1 5-3 1 5-3 9-8 9H2zM17 5h.01M21 8h.01"/>' },
+  pool: { name: 'Bumper Pool', art: '<circle cx="7.5" cy="14" r="4.5"/><circle cx="17" cy="10" r="4.5"/><path d="M11.5 11.5l1 .8M3 5l3 2M21 19l-3-2"/>' },
+  beat: { name: 'Splash Beat', art: '<path d="M3 19h18M5 19c0-9 7-12 10-6M13 13h4v-4M19 3v8M19 3l3 2"/>' },
+};
+const MINI = {};                       // games with their own scene: { start, tick, msg, host, hostTick }
+const BEATS = ['Level 1', 'Level 2', 'Level 3', 'Endless'];
+let beatLevel = store.get('beat', 'Level 1');
+
+// Built once and then only restyled: a lobby update must not swap a button out from under a finger.
+function drawArcade() {
+  const games = $('games'), levels = $('levels');
+  if (!games.children.length) {
+    for (const [id, g] of Object.entries(GAMES)) {
+      const el = document.createElement('button');
+      el.className = 'game';
+      el.dataset.game = id;
+      el.innerHTML = `<svg viewBox="0 0 24 24">${g.art}</svg><span>${g.name}</span>`;
+      el.onclick = () => { H.game = id; store.set('game', id); sendLobby(); drawArcade(); };
+      games.append(el);
+    }
+    for (const l of BEATS) {
+      const el = Object.assign(document.createElement('button'), { textContent: l });
+      el.onclick = () => { beatLevel = l; store.set('beat', l); sendLobby(); drawArcade(); };
+      levels.append(el);
+    }
+  }
+  const now = HOST ? H.game : lobby.game || 'slide', level = HOST ? beatLevel : lobby.level;
+  for (const el of games.children) { el.classList.toggle('sel', el.dataset.game === now); el.disabled = !HOST; }
+  levels.hidden = now !== 'beat';
+  for (const el of levels.children) { el.classList.toggle('sel', el.textContent === level); el.disabled = !HOST; }
+}
+
+// ---------- host: last one standing ----------
+function knockOut(R, e) {
+  if (!e || e.done || e.out) return;
+  e.out = true;
+  e.time = Math.max(0, (performance.now() - R.t0) / 1000);
+  R.fallen.push(e.id);
+  standing(R);
+}
+const outList = R => [...R.ents.values()].filter(e => e.out).map(e => e.id);
+// Over when one floatie is left, nobody alive is a person, or someone has reached the end.
+function standing(R, force) {
+  if (R !== H.race) return;
+  const all = [...R.ents.values()], alive = all.filter(e => !e.out && !e.done), level = R.game === 'beat' && R.level !== 'Endless';
+  const over = force || (level ? alive.every(e => e.bot)
+    : all.some(e => e.done) || alive.every(e => e.bot) || (alive.length <= 1 && R.start > 1));
+  if (!over) return;
+  const now = (performance.now() - R.t0) / 1000;
+  for (const e of alive) e.time = now;
+  let order;
+  if (level) {                                   // a level is scored on bumps, fewest first
+    const bumps = e => e.bot ? e.fails.length : e.hits ?? 999;
+    order = all.sort((a, b) => bumps(a) - bumps(b));
+    for (const e of all) e.score = e.done || e.bot ? `${bumps(e)} bump${bumps(e) === 1 ? '' : 's'}` : 'DNF';
+  } else {
+    const done = R.order.map(id => R.ents.get(id)).filter(Boolean);
+    alive.sort((a, b) => (b.state?.[0] || 0) - (a.state?.[0] || 0));
+    order = [...done, ...(R.game === 'last' ? alive : alive.sort((a, b) => !!a.bot - !!b.bot)), ...R.fallen.map(id => R.ents.get(id)).filter(Boolean).reverse()];
+  }
+  conclude(R, order);
+}
+
+// ---------- Last Splash: the slide, with a wall of water coming down behind everyone ----------
+const waveAt = t => t < 4 ? -40 : -40 + 17 * (t - 4) + .11 * (t - 4) ** 2;
+function lastTick(R, now) {
+  const wave = waveAt((now - R.t0) / 1000);
+  for (const e of R.ents.values()) {
+    if (e.done || e.out) continue;
+    const car = e.bot && race?.cars.get(e.id);
+    if ((car && car.event === 'splash') || (e.state && e.state[0] < wave)) knockOut(R, e);
+    if (R !== H.race) return;
+  }
+}
+function waveMesh() {
+  const all = new THREE.Group();
+  const water = new THREE.MeshBasicMaterial({ color: 0x35c8ff, transparent: true, opacity: .75, side: THREE.DoubleSide, depthWrite: false });
+  const foamy = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const wall = new THREE.Mesh(new THREE.CircleGeometry(HALF * 1.5, 28), water);
+  wall.position.y = HALF * .7;
+  all.add(wall);
+  const ball = new THREE.SphereGeometry(1, 10, 8);
+  for (let i = 0; i < 40; i++) {
+    const m = new THREE.Mesh(ball, foamy), a = i / 40 * Math.PI * 2;
+    m.position.set(Math.cos(a) * HALF * 1.45, HALF * .7 + Math.sin(a) * HALF * 1.45, (i % 3) * .4);
+    m.scale.setScalar(.6 + (i % 5) * .18);
+    all.add(m);
+  }
+  return all;
+}
+
+// ---------- games with their own scene ----------
+// Everything the two of them share: the scene, the floaties, reporting and being out.
+function miniStart(m, group) {
+  race = { mini: MINI[m.game], game: m.game, seed: m.seed, offline: 0, heard: 0, group, cars: new Map(), t0: performance.now() + (m.in ?? 3500), steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, out: false, camReady: false, beat: 4, popUntil: 0 };
+  scene.add(group);
+  for (const e of m.ents) {
+    const car = newCar(e);
+    car.shadow.visible = car.wake.visible = false;
+    race.cars.set(e.id, car);
+    group.add(car.mesh);
+  }
+  $('bar').innerHTML = '';
+  $('soap').classList.remove('on');
+  $('ends').textContent = '';
+  show(null);
+  $('bar').style.display = 'none';
+  $('place').textContent = $('speed').textContent = '';
+}
+// Countdown, banners and the lost-signal sign. Returns seconds since the start.
+function miniClock(now) {
+  const left = (race.t0 - now) / 1000;
+  race.live = left <= 0;
+  const beat = Math.max(0, Math.ceil(Math.min(3, left)));
+  if (beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
+  $('big').textContent = left > 0 ? beat : left > -.8 ? 'GO!' : '';
+  $('nosignal').style.display = !HOST && (race.offline || (!race.over && left < -1.5 && now - race.heard > 1500)) ? 'block' : 'none';
+  if (now > race.popUntil) $('pop').textContent = '';
+  return -left;
+}
+function iAmOut() {
+  if (race.out || race.over) return;
+  race.out = true;
+  pop('Out!', '#ff8a8a');
+  SOUND.play('splash');
+  toHost({ t: 'out' });
+}
+function miniEnd() { $('duck').style.display = 'none'; }

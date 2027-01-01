@@ -140,7 +140,7 @@ store.set('key', key);
 const hello = () => toHost({ t: 'hello', key, name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
 
 // ---------- host ----------
-const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set() };
+const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide') };
 const winsOf = k => store.get('wins', {})[k] || 0;
 const playsOf = k => store.get('plays', {})[k] || 0;
 // A phone forgets its key when the hotspot's address changes, so the same name gets its wins back.
@@ -206,11 +206,13 @@ function hostGot(id, m) {
   if (m.t === 'leave' && !e) return toAll({ t: 'left', id });
   if (!e) return;
   if (m.t === 'leave') return dropRacer(e.id);
+  if (m.t === 'out') return knockOut(H.race, e);
+  if (m.t === 'mini') { e.state = m.s; e.at = performance.now(); return; }
   if (m.t === 'soap') return toAll({ t: 'soap', from: e.id, s: +m.s || 0 });
   if (m.t === 'soaped') return toAll({ t: 'foam', id: e.id, by: m.by });
   if (m.t === 'pos' && !e.done) { e.state = m.s; e.v = +m.v || 0; e.at = +m.at || performance.now(); }
   if (m.t === 'ping') return toOne(id, { t: 'pong', c: m.c, h: performance.now() });
-  if (m.t === 'done' && !e.done) finish(e);
+  if (m.t === 'done' && !e.done) { e.hits = m.hits; finish(e); }
 }
 function hostGone(id) {
   H.players.delete(id);
@@ -223,14 +225,15 @@ function hostGone(id) {
 const HOLD = 30000;
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
-const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, face, lane }) => ({ id, name, skin, ring, face, lane }));
+const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, face, lane, bot }) => ({ id, name, skin, ring, face, lane, skill: bot?.skill }));
+const raceMsg = R => ({ t: 'race', game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, ents: entsMsg(R.ents) });
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
   if (!e) return;
   clearTimeout(e.away);
   H.players.delete(e.conn);
   e.conn = conn;
-  toOne(conn, { t: 'race', seed: R.seed, len: R.len, kind: R.kind, items: R.items, ents: entsMsg(R.ents), you: e.id, at: e.state, in: R.t0 - performance.now() });
+  toOne(conn, { ...raceMsg(R), you: e.id, at: e.state, in: R.t0 - performance.now() });
 }
 // Someone left mid-race: take their floatie off every screen. With no people left, the race is scrapped.
 function dropRacer(id) {
@@ -243,7 +246,7 @@ function dropRacer(id) {
   sendLobby();
 }
 function sendLobby() {
-  toAll({ t: 'lobby', v: VERSION, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, face }) => ({ id, name, skin, ring, face })) });
+  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, face }) => ({ id, name, skin, ring, face })) });
 }
 function hostStart() {
   if (H.race || !H.players.size) return;
@@ -261,8 +264,11 @@ function hostStart() {
   const n = ents.size;
   for (const e of ents.values()) e.lane = n > 1 ? (lane++ / (n - 1) - .5) * 1.8 : 0;
   const kinds = Object.keys(TRACKS), kind = TRACKS[cfg.track] ? cfg.track : kinds[Math.random() * kinds.length | 0];
-  H.race = { kind, ents, order: [], seed: Math.random() * 1e9 | 0, len: LEN[cfg.len], items: cfg.items === 'On', t0: performance.now() + 3500, last: 0, deadline: 0 };
-  toAll({ t: 'race', seed: H.race.seed, len: H.race.len, kind: H.race.kind, items: H.race.items, ents: entsMsg(ents) });
+  const game = GAMES[H.game] ? H.game : 'slide';
+  // Last Splash needs far more slide than anyone can outlast.
+  H.race = { game, level: beatLevel, kind, ents, order: [], fallen: [], start: ents.size, seed: Math.random() * 1e9 | 0, len: game === 'last' ? 1500 : LEN[cfg.len], items: cfg.items === 'On', t0: performance.now() + 3500, last: 0, deadline: 0 };
+  MINI[game]?.host(H.race);
+  toAll(raceMsg(H.race));
   sendLobby();
 }
 function finish(e) {
@@ -271,12 +277,14 @@ function finish(e) {
   e.time = (performance.now() - R.t0) / 1000;
   R.order.push(e.id);
   // Once the first person is in, nobody can be held here longer than this.
+  if (R.game !== 'slide') return standing(R);
   if (!e.bot && !R.deadline) R.deadline = performance.now() + 90000;
   checkOver();
 }
 function checkOver(force) {
   const R = H.race;
   if (!R) return;
+  if (R.game !== 'slide') return standing(R, force);
   const humans = [...R.ents.values()].filter(e => !e.bot);
   if (!force && humans.some(e => !e.done)) return;
   // Bots still on the slide are run on to the end, so they get a real time too.
@@ -289,23 +297,27 @@ function checkOver(force) {
     if (car.s >= race.track.length) e.time = t;
   }
   const rest = [...R.ents.values()].filter(e => !e.done).sort((a, b) => (a.time || 1e9) - (b.time || 1e9) || (b.state?.[0] || 0) - (a.state?.[0] || 0));
-  const order = [...R.order.filter(id => R.ents.has(id)), ...rest.map(e => e.id)];
-  const winner = R.ents.get(order[0]);
+  conclude(R, [...R.order.filter(id => R.ents.has(id)).map(id => R.ents.get(id)), ...rest]);
+}
+function conclude(R, order) {
+  const winner = order[0], humans = [...R.ents.values()].filter(e => !e.bot);
   const wins = store.get('wins', {});
   if (winner && !winner.bot && R.ents.size > 1) { wins[winner.key] = (wins[winner.key] || 0) + 1; store.set('wins', wins); }
   const plays = store.get('plays', {});
   for (const e of humans) plays[e.key] = (plays[e.key] || 0) + 1;
   store.set('plays', plays);
   H.race = null;
-  toAll({ t: 'over', order: order.map(id => ({ id, name: R.ents.get(id).name, time: R.ents.get(id).time })) });
+  toAll({ t: 'over', order: order.map(({ id, name, time, score }) => ({ id, name, time, score })) });
   for (const p of H.players.values()) toOne(p.id, { t: 'you', id: p.id, wins: wins[p.key] || 0, plays: plays[p.key] || 0 });
   sendLobby();
 }
 function hostTick(now, dt) {
   const R = H.race;
-  if (!R || !race) return;
+  if (!R) return;
+  if (MINI[R.game]) return miniHostTick(R, now, dt);
+  if (!race) return;
   if (now > R.t0) for (const e of R.ents.values()) {
-    if (!e.bot || e.done) continue;
+    if (!e.bot || e.done || e.out) continue;
     const car = race.cars.get(e.id);
     if (!car) continue;
     step(race.track, car, botDrive(race.track, car, e.bot, dt, race.cars.values()), dt, race.cars.values(), e.bot.skill);
@@ -316,12 +328,13 @@ function hostTick(now, dt) {
     if (car.s >= race.track.length) finish(e);
     if (!H.race) return;
   }
+  if (R.game === 'last') { lastTick(R, now); if (!H.race) return; }
   if (R.deadline && now > R.deadline) return checkOver(true);
   // A floatie always slides on its own, so one that stops reporting has left or put the phone away.
   if (now > R.t0) {
     let waiting = false;
     for (const e of R.ents.values()) {
-      if (e.bot || e.done) continue;
+      if (e.bot || e.done || e.out) continue;
       const at = String(e.state);
       if (at !== e.was || !e.moved) { e.was = at; e.moved = now; }
       if (now - e.moved < (R.deadline ? 12000 : 45000)) waiting = true;
@@ -332,7 +345,23 @@ function hostTick(now, dt) {
     R.last = now;
     const all = {}, moving = {};
     for (const e of R.ents.values()) if (e.state) { all[e.id] = e.state; moving[e.id] = [e.done ? 0 : r1(e.v || 0), Math.round(e.at || now)]; }
-    toAll({ t: 'world', all, moving, ends: R.deadline ? Math.ceil((R.deadline - now) / 1000) : 0 });
+    toAll({ t: 'world', all, moving, out: outList(R), wave: R.game === 'last' ? waveAt((now - R.t0) / 1000) : null, ends: R.deadline ? Math.ceil((R.deadline - now) / 1000) : 0 });
+  }
+}
+// The other games: people who stop reporting are out, and positions go round.
+function miniHostTick(R, now, dt) {
+  MINI[R.game].hostTick(R, now, dt);
+  if (R !== H.race) return;
+  if (now > R.t0) for (const e of R.ents.values()) {
+    if (e.bot || e.out || e.done) continue;
+    if (now - Math.max(e.at || 0, R.t0) > 10000) knockOut(R, e);
+    if (R !== H.race) return;
+  }
+  if (now - R.last > 66) {
+    R.last = now;
+    const all = {};
+    for (const e of R.ents.values()) if (e.state) all[e.id] = e.state;
+    toAll({ t: 'mini', all, out: outList(R) });
   }
 }
 // ---------- client ----------
@@ -360,7 +389,7 @@ function clientGot(m) {
       else { endRace(); show('menu'); }
     }
     if (!m.racing && !race) myId = myConn;
-    lobby = m; drawLobby(); if (!HOST && VERSION && m.v > VERSION) outdated(m.v); }
+    lobby = m; drawLobby(); drawArcade(); if (!HOST && VERSION && m.v > VERSION) outdated(m.v); }
   if (m.t === 'reload' && !HOST) { $('msg').textContent = 'The host is updating the game...'; setTimeout(() => reloadFresh(), 3000); }
   if (m.t === 'race') {
     if (m.you && race && race.seed === m.seed && m.you === myId) {   // same race, new connection
@@ -370,10 +399,13 @@ function clientGot(m) {
       return;
     }
     myId = m.you || myConn;
-    startRace(m);
-    const me = race.cars.get(myId);
-    if (m.in !== undefined) race.t0 = performance.now() + m.in;
-    if (me && m.at) { me.s = m.at[0]; me.a = m.at[1]; }
+    if (MINI[m.game]) { endRace(); dropDemo(); MINI[m.game].start(m); }
+    else {
+      startRace(m);
+      const me = race.cars.get(myId);
+      if (m.in !== undefined) race.t0 = performance.now() + m.in;
+      if (me && m.at) { me.s = m.at[0]; me.a = m.at[1]; }
+    }
   }
   if (m.t === 'pong') {
     const now = performance.now(), rtt = now - m.c;
@@ -381,7 +413,10 @@ function clientGot(m) {
     if (rtt < hostClock.rtt) { hostClock.rtt = rtt; hostClock.ahead = m.h + rtt / 2 - now; }
     return;
   }
-  if (m.t === 'world' && race) { race.heard = performance.now(); $('ends').textContent = m.ends ? `Race ends in ${m.ends}` : ''; }
+  if ((m.t === 'world' || m.t === 'mini') && race) for (const id of m.out) { const c = race.cars.get(id); if (c) c.gone = true; }
+  if (m.t === 'mini' && race?.mini) { race.heard = performance.now(); race.mini.msg(m); }
+  if (m.t === 'world' && race) race.wave = m.wave;
+  if (m.t === 'world' && race) { race.heard = performance.now(); if (m.wave === null) $('ends').textContent = m.ends ? `Race ends in ${m.ends}` : ''; }
   if (m.t === 'world' && race) for (const id in m.all) {
     const c = race.cars.get(id);
     if (c && id !== myId && !(HOST && c.bot)) { c.net = m.all[id]; c.moving = m.moving?.[id]; }
@@ -533,7 +568,7 @@ function startRace(m) {
   const sky = pickLook(SKIES, looks.sky, lookScore()), track = makeTrack(m.seed, m.len, m.kind), group = track.mesh(clock, pickLook(SLIDES, looks.slide, lookScore()), sky);
   skyDome.set(sky);
   scene.add(group);
-  race = { seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0 };
+  race = { game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0 };
   for (const e of m.ents) {
     const car = newCar(e);
     race.cars.set(e.id, car);
@@ -553,8 +588,9 @@ function startRace(m) {
   race.bubble.position.y = .9;
   $('soap').classList.remove('on');
   $('ends').textContent = '';
+  if (m.game === 'last') group.add(race.waveMesh = waveMesh());
   show(null);
-  pop(m.kind + ' track', '#ffffff');
+  pop(m.game === 'last' ? 'Stay ahead of the wave!' : m.kind + ' track', '#ffffff');
 }
 function endRace() {
   SOUND.wind(0);
@@ -563,6 +599,7 @@ function endRace() {
   if (!race) return;
   scene.remove(race.group);
   race.group.userData.dispose();
+  if (race.mini) miniEnd();
   race = null;
   $('quit').textContent = 'Leave';
   $('bar').style.visibility = '';
@@ -698,6 +735,7 @@ function foam() {
 }
 
 function raceTick(now, dt) {
+  if (race.mini) return race.mini.tick(now, dt);
   const T = race.track, me = race.cars.get(myId);
   const left = (race.t0 - now) / 1000;
   race.live = left <= 0;
@@ -705,13 +743,16 @@ function raceTick(now, dt) {
   if (beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
   $('big').textContent = left > 0 ? beat : left > -.8 ? 'GO!' : now < race.splashUntil ? 'Splash!' : '';
   const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive, turn: TURN * cfg.air / 100 };
-  if (me && left <= 0 && !race.done) {
+  if (me && me.gone && !race.out) { race.out = true; pop('Out!', '#ff8a8a'); SOUND.play('splash'); }
+  if (me && left <= 0 && !race.done && !race.out) {
     step(T, me, input, dt, race.cars.values());
     race.jump = false;
     if (!me.air) race.dive = false;
     const at = me.air ? me.air.p : T.surface(me.s, me.a);
     if (me.event) SOUND.play(me.event);
     if (me.event === 'snipe') { pop('SNIPED! +' + me.gained + ' m', '#ffe95c'); spray.burst(at, 120, 'party', 14); race.shake = .5; }
+    if (me.event === 'splash' && race.game === 'last') toHost({ t: 'out' });
+    if (!race) return;
     if (me.event === 'splash') { pop('Missed!', '#ff8a8a'); spray.burst(at, 60, 0xe8fbff, 12); race.shake = .5; }
     if (me.event === 'land') spray.burst(at, 35, 0xe8fbff, 8);
     if (me.event === 'bump') race.shake = .3;
@@ -742,10 +783,22 @@ function raceTick(now, dt) {
       if (HOST) toAll({ t: 'pool', id: myId, p }); else send({ t: 'pool', p });
     }
   }
+  // Once you are out, watch whoever is in front.
+  const view = me && !race.out ? me : [...race.cars.values()].filter(c => !c.gone && c !== me).sort((a, b) => progress(b) - progress(a))[0] || me;
   let mine = null;
   for (const c of race.cars.values()) {
     const p = place(c, dt);
-    if (c === (me || [...race.cars.values()][0])) mine = p;
+    c.mesh.visible = !(c.gone || (c === me && race.out));
+    if (c === view) mine = p;
+  }
+  if (race.waveMesh && race.wave !== undefined && race.wave !== null) {
+    race.waveShown = race.waveShown === undefined ? race.wave : race.waveShown + (race.wave - race.waveShown) * Math.min(1, dt * 6);
+    const at = T.at(Math.max(0, race.waveShown));
+    race.waveMesh.visible = race.waveShown > 0;
+    race.waveMesh.position.copy(at.p);
+    race.waveMesh.lookAt(tmp.copy(at.p).add(at.fwd));
+    const gap = me && !race.out ? progress(me) - race.waveShown : 999;
+    $('ends').textContent = race.waveShown > 0 && gap < 90 ? `Wave ${Math.max(0, Math.round(gap))} m behind!` : `${[...race.cars.values()].filter(c => !c.gone).length} left`;
   }
   // The host talks many times a second during a race, so silence means the signal is gone.
   const lost = !HOST && (race.offline || (!race.over && left < -1.5 && now - race.heard > 1500));
@@ -779,7 +832,7 @@ function raceTick(now, dt) {
       nose.set(Math.sin(me.pool.h), 0, Math.cos(me.pool.h));
       want = pos.clone().addScaledVector(nose, -9 * cfg.dist / 100).addScaledVector(UP, 5.4 * cfg.height / 100);
       look = pos.clone().addScaledVector(nose, 6);
-    } else if (me && me.air) {           // pull up and look down so you can pick a target
+    } else if (view === me && me && me.air) {           // pull up and look down so you can pick a target
       let d = tmp.set(me.air.vel.x, 0, me.air.vel.z).normalize();
       if (calm) d = (race.camDir || (race.camDir = d.clone())).lerp(d, Math.min(1, dt * 3)).normalize();
       want = pos.clone().addScaledVector(d, -11 * cfg.dist / 100).addScaledVector(UP, 9 * cfg.height / 100);
@@ -848,13 +901,15 @@ function showResults(order) {
   if (!race) return;
   if (race.away) { endRace(); return drawLobby(); }
   race.over = race.done = true;
-  for (const c of race.cars.values()) if (!c.pool) enterPool(c);
+  if (!race.mini) for (const c of race.cars.values()) if (!c.pool) { c.gone = false; c.mesh.visible = true; enterPool(c); }
+  $('splash').hidden = !!race.mini;
+  miniEnd();
   $('quit').textContent = 'Done';
   $('rlist').textContent = '';
   order.forEach((o, i) => {
     const li = document.createElement('li');
     li.className = o.id === myId ? 'me' : '';
-    li.append(Object.assign(document.createElement('span'), { textContent: `${ordinal(i + 1)}  ${o.name}` }), Object.assign(document.createElement('span'), { textContent: clockTime(o.time) }));
+    li.append(Object.assign(document.createElement('span'), { textContent: `${ordinal(i + 1)}  ${o.name}` }), Object.assign(document.createElement('span'), { textContent: o.score || clockTime(o.time) }));
     li.firstChild.style.whiteSpace = 'pre';
     $('rlist').append(li);
   });
@@ -1076,7 +1131,7 @@ $('pwa').onclick = () => { if (installer) installer.prompt(); installer = null; 
 
 // ---------- updates between races ----------
 // A newer game is picked up in the menu, between races, without closing it. Friends reload and rejoin.
-const FILES = ['./', 'index.html', 'game.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
+const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
 const latestVersion = () => fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(Number);
 // The app downloads new files itself; a web page only has to load them again.
 const APP_FILES = !!(window.Android && Android.install) && location.hostname === '127.0.0.1';
@@ -1164,7 +1219,4 @@ function frame() {
   keepSmooth(dt);
   requestAnimationFrame(frame);
 }
-drawGrid();
-drawLooks();
-connect();
-frame();
+
