@@ -12,6 +12,9 @@ function launch(T, car, kick) {
   car.wings = false;
 }
 
+// Flight is always worked out in slices this long, so the landing circle and the real thing agree.
+const AIR_DT = 1 / 180;
+
 // One slice of flight. Returns 'fly', 'splash' or the spot landed on.
 function airStep(T, air, input, dt) {
   const v = air.vel, flat = Math.hypot(v.x, v.z) || 1;
@@ -42,10 +45,10 @@ function inPool(T, p) {
 }
 
 // Where you would come down if you carried on like this.
-function predict(T, air, input) {
+function predict(T, air, input, dt = AIR_DT) {
   const ghost = { p: air.p.clone(), vel: air.vel.clone(), from: air.from, t: air.t, lat: air.lat, dived: air.dived, wings: air.wings };
-  for (let i = 0; i < 600; i++) {
-    const r = airStep(T, ghost, input, 1 / 30);
+  for (let i = 0; i < 20 / dt; i++) {
+    const r = airStep(T, ghost, input, dt);
     if (r !== 'fly') return r === 'splash' ? null : { ...r, p: ghost.p };
   }
   return null;
@@ -59,8 +62,10 @@ function step(T, car, input, dt, others, skill = 1) {
   car.soap = Math.max(0, (car.soap || 0) - dt);
   car.event = null;
   if (car.air) {
-    for (let i = 0; i < 3 && car.air; i++) {
-      const r = airStep(T, car.air, input, dt / 3);
+    car.air.owed = (car.air.owed || 0) + dt;
+    while (car.air && car.air.owed > AIR_DT - 1e-9) {
+      car.air.owed -= AIR_DT;
+      const r = airStep(T, car.air, input, AIR_DT);
       if (r === 'fly') continue;
       const from = car.air.from, vel = car.air.vel, flat = Math.hypot(vel.x, vel.z) || 1;
       const vx = vel.x;
@@ -84,20 +89,22 @@ function step(T, car, input, dt, others, skill = 1) {
   // Downhill pull against water drag; a tucked line down the middle is quickest.
   let push = GRAV * F.slope * 1.35 + 3 - car.v * car.v * .0068 * (1 + Math.abs(car.a) * .12) / (skill * skill);
   if (car.boost) push += 22;
-  if (car.soap) push -= 13;
+  // Soaped: you lose your grip, fishtail from side to side and slow right down.
+  if (car.soap) { push -= 24; car.va += Math.sin(car.soap * 7) * 11 * dt; }
   for (const o of others) {
     if (o === car || o.air || o.flying) continue;
     const ds = o.s - car.s, da = car.a - o.a;
     if (ds > 1.6 && ds < 14 && Math.abs(da) < .3) push += 2.5;                 // slipstream
-    if (!car.shield && Math.abs(ds) < 1.5 && Math.abs(da) < .32) {                            // bump
-      car.va += (Math.sign(da) || (car.id < o.id ? 1 : -1)) * 14 * dt;
-      push += (ds > 0 ? -1 : 1) * 16;
-      if (!car.stun) { car.stun = .3; car.event = 'bump'; }
+    if (!car.shield && Math.abs(ds) < 2.4 && Math.abs(da) < .48) {                            // bump
+      const away = Math.sign(da) || (car.id < o.id ? 1 : -1);
+      car.va += away * 20 * dt;
+      push += (ds > 0 ? -1 : 1) * 18;
+      if (!car.stun) { car.va += away * 1.4; car.stun = .3; car.event = 'bump'; }
     }
   }
   car.v = Math.max(5, Math.min(58, car.v + push * dt));
   // Bends throw you up the wall, gravity swings you back.
-  car.va += (input.steer * STEER - F.curve * car.v * car.v * .17 * Math.cos(car.a) - 9 * Math.sin(car.a)) * dt;
+  car.va += (input.steer * STEER * (car.soap ? .35 : 1) - F.curve * car.v * car.v * .17 * Math.cos(car.a) - 9 * Math.sin(car.a)) * dt;
   car.va *= Math.pow(.12, dt);
   car.a += car.va * dt;
   const was = car.s;
@@ -138,13 +145,13 @@ function useItem(car, leading) {
   return got;
 }
 
-function botDrive(T, car, bot, dt) {
+function botDrive(T, car, bot, dt, others = []) {
   const input = { steer: 0, jump: false, dive: false };
   const clamp = x => Math.max(-1, Math.min(1, x));
   bot.t -= dt;
   if (car.air) {
     // Dive once diving would still come down somewhere further on.
-    const p = predict(T, car.air, { steer: 0, dive: true });
+    const p = predict(T, car.air, { steer: 0, dive: true }, 1 / 30);     // rough is fine for bots
     input.dive = !!p && p.s > car.air.from + 40;
     return input;
   }
@@ -152,12 +159,15 @@ function botDrive(T, car, bot, dt) {
     const ring = T.boosts.find(b => b.s > car.s + 4 && b.s < car.s + 35);
     bot.aim = ring && Math.random() < bot.skill - .25 ? ring.a : (Math.random() - .5) * 1.1;
     bot.t = .4 + Math.random();
+    // Floaties like to barge: often head for whoever is alongside.
+    const near = [...others].find(o => o !== car && !o.air && !o.flying && Math.abs(o.s - car.s) < 8);
+    if (near && Math.random() < .55) bot.aim = near.a;
     // Now and then a bot spots a shortcut and goes for it.
     if (!car.cool && Math.random() < .35) {
       const F = T.at(car.s);
       const vel = F.fwd.clone().multiplyScalar(car.v);
       vel.y += 12;
-      const p = !F.tube && predict(T, { p: T.surface(car.s, car.a, .3), vel, from: car.s, t: 0 }, { steer: 0, dive: false });
+      const p = !F.tube && predict(T, { p: T.surface(car.s, car.a, .3), vel, from: car.s, t: 0 }, { steer: 0, dive: false }, 1 / 30);
       input.jump = !!p && p.s - car.s > 70;
     }
   }

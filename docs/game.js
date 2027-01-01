@@ -93,6 +93,9 @@ let race = null;
 // ---------- network ----------
 let ws = null, net = null;
 const send = m => { for (const s of [ws, net]) if (s && s.readyState === 1) s.send(JSON.stringify(m)); };
+// The host's clock as this phone reads it, so every position can say when it was true.
+let hostClock = { ahead: 0, rtt: 1e9, asked: 0 };
+const hostNow = () => performance.now() + (HOST ? 0 : hostClock.ahead);
 const toHost = m => HOST ? hostGot('host', m) : send(m);
 const toAll = m => { if (HOST) { send({ to: null, m }); clientGot(m); } };
 const toOne = (id, m) => id === 'host' ? clientGot(m) : send({ to: id, m });
@@ -180,7 +183,7 @@ function dedupe(id, k, name) {
     kick(p.id, 'moved');
   }
 }
-const isFace = f => typeof f === 'string' && f.length < 30000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f);
+const isFace = f => typeof f === 'string' && f.length < 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f);
 function hostGot(id, m) {
   if (H.out.has(id)) return;
   if (m.t === 'hello') {
@@ -204,7 +207,9 @@ function hostGot(id, m) {
   if (!e) return;
   if (m.t === 'leave') return dropRacer(e.id);
   if (m.t === 'soap') return toAll({ t: 'soap', from: e.id, s: +m.s || 0 });
-  if (m.t === 'pos' && !e.done) e.state = m.s;
+  if (m.t === 'soaped') return toAll({ t: 'foam', id: e.id, by: m.by });
+  if (m.t === 'pos' && !e.done) { e.state = m.s; e.v = +m.v || 0; e.at = +m.at || performance.now(); }
+  if (m.t === 'ping') return toOne(id, { t: 'pong', c: m.c, h: performance.now() });
   if (m.t === 'done' && !e.done) finish(e);
 }
 function hostGone(id) {
@@ -265,8 +270,8 @@ function finish(e) {
   e.done = true;
   e.time = (performance.now() - R.t0) / 1000;
   R.order.push(e.id);
-  // Once the first person is in, the rest get 30 seconds.
-  if (!e.bot && !R.deadline) R.deadline = performance.now() + 30000;
+  // Once the first person is in, nobody can be held here longer than this.
+  if (!e.bot && !R.deadline) R.deadline = performance.now() + 90000;
   checkOver();
 }
 function checkOver(force) {
@@ -303,18 +308,31 @@ function hostTick(now, dt) {
     if (!e.bot || e.done) continue;
     const car = race.cars.get(e.id);
     if (!car) continue;
-    step(race.track, car, botDrive(race.track, car, e.bot, dt), dt, race.cars.values(), e.bot.skill);
+    step(race.track, car, botDrive(race.track, car, e.bot, dt, race.cars.values()), dt, race.cars.values(), e.bot.skill);
     if (car.event === 'item' && useItem(car, ![...race.cars.values()].some(c => c !== car && progress(c) > progress(car))) === 'soap') toAll({ t: 'soap', from: car.id, s: progress(car) });
     e.state = pack(car);
+    e.v = car.v;
+    e.at = now;
     if (car.s >= race.track.length) finish(e);
     if (!H.race) return;
   }
   if (R.deadline && now > R.deadline) return checkOver(true);
+  // A floatie always slides on its own, so one that stops reporting has left or put the phone away.
+  if (now > R.t0) {
+    let waiting = false;
+    for (const e of R.ents.values()) {
+      if (e.bot || e.done) continue;
+      const at = String(e.state);
+      if (at !== e.was || !e.moved) { e.was = at; e.moved = now; }
+      if (now - e.moved < (R.deadline ? 12000 : 45000)) waiting = true;
+    }
+    if (!waiting) return checkOver(true);
+  }
   if (now - R.last > 66) {
     R.last = now;
-    const all = {};
-    for (const e of R.ents.values()) if (e.state) all[e.id] = e.state;
-    toAll({ t: 'world', all });
+    const all = {}, moving = {};
+    for (const e of R.ents.values()) if (e.state) { all[e.id] = e.state; moving[e.id] = [e.done ? 0 : r1(e.v || 0), Math.round(e.at || now)]; }
+    toAll({ t: 'world', all, moving, ends: R.deadline ? Math.ceil((R.deadline - now) / 1000) : 0 });
   }
 }
 // ---------- client ----------
@@ -357,10 +375,16 @@ function clientGot(m) {
     if (m.in !== undefined) race.t0 = performance.now() + m.in;
     if (me && m.at) { me.s = m.at[0]; me.a = m.at[1]; }
   }
-  if (m.t === 'world' && race) race.heard = performance.now();
+  if (m.t === 'pong') {
+    const now = performance.now(), rtt = now - m.c;
+    hostClock.rtt += 20;                                   // let an old best reading age out
+    if (rtt < hostClock.rtt) { hostClock.rtt = rtt; hostClock.ahead = m.h + rtt / 2 - now; }
+    return;
+  }
+  if (m.t === 'world' && race) { race.heard = performance.now(); $('ends').textContent = m.ends ? `Race ends in ${m.ends}` : ''; }
   if (m.t === 'world' && race) for (const id in m.all) {
     const c = race.cars.get(id);
-    if (c && id !== myId && !(HOST && c.bot)) c.net = m.all[id];
+    if (c && id !== myId && !(HOST && c.bot)) { c.net = m.all[id]; c.moving = m.moving?.[id]; }
   }
   if (m.t === 'pool' && race && m.id !== myId) {
     const c = race.cars.get(m.id);
@@ -368,8 +392,16 @@ function clientGot(m) {
   }
   if (m.t === 'soap' && race) for (const c of race.cars.values()) {
     if (c.id === m.from || c.pool || c.shield > 0 || !(c.id === myId || (HOST && c.bot)) || progress(c) <= m.s) continue;
-    c.soap = 2.5;
-    if (c.id === myId) pop('Soaped!', '#ff8fd0');
+    c.soap = 4;
+    if (c.id === myId) { pop('Soaped!', '#ff8fd0'); toHost({ t: 'soaped', by: m.from }); }
+    else toAll({ t: 'foam', id: c.id, by: m.from });
+  }
+  if (m.t === 'foam' && race) {
+    const c = race.cars.get(m.id);
+    if (!c) return;
+    if (!c.foam) c.mesh.add(c.foam = foam());
+    c.foam.userData.left = 4;
+    if (m.by === myId) { race.got = performance.now() - (race.gotAt || 0) < 600 ? [...race.got, c.name] : [c.name]; race.gotAt = performance.now(); pop(`You soaped ${race.got.join(', ')}!`, '#ff8fd0'); }
   }
   if (m.t === 'over') showResults(m.order);
   if (m.t === 'left' && race && m.id !== myId) {
@@ -519,6 +551,7 @@ function startRace(m) {
   race.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 14), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: .25, depthWrite: false }));
   race.bubble.position.y = .9;
   $('soap').classList.remove('on');
+  $('ends').textContent = '';
   show(null);
   pop(m.kind + ' track', '#ffffff');
 }
@@ -533,7 +566,7 @@ function endRace() {
   $('quit').textContent = 'Leave';
   $('bar').style.visibility = '';
   $('speedfx').style.opacity = 0;
-  $('big').textContent = $('pop').textContent = '';
+  $('big').textContent = $('pop').textContent = $('ends').textContent = '';
 }
 
 // Drag to steer: the floatie follows your finger across the slide. The round button hops, and dives while you are in the air.
@@ -600,7 +633,11 @@ function place(car, dt) {
     } else {
       car.flying = null;
       car.a += (n[1] - car.a) * k;
-      car.s = Math.abs(n[0] - car.s) > 30 ? n[0] : car.s + (n[0] - car.s) * k;   // shortcuts snap
+      // Where they are by now, not where they were when they said it (plus the .1 s the easing trails by).
+      const [v, at] = car.moving || [0, 0], ahead = v * (Math.max(0, Math.min(.6, (hostNow() - at) / 1000)) + (v ? .1 : 0)),
+        s = Math.max(n[0], Math.min(T.length - 1, n[0] + ahead));      // never guessed past the end
+      car.v = v || car.v;
+      car.s = Math.abs(s - car.s) > 30 ? s : car.s + (s - car.s) * k;   // shortcuts snap
     }
   }
   const F = T.at(car.s), air = car.air ? car.air.p : car.flying;
@@ -618,7 +655,45 @@ function place(car, dt) {
   car.wake.visible = !air && race.live;
   car.wake.scale.y = .5 + Math.min(1.3, (car.v || 20) / 30);
   if (!air && race.live && Math.random() < dt * 30) spray.burst(car.mesh.position, car.boost ? 3 : 1, car.boost ? 0xffe95c : 0xe8fbff, 4);
+  if (car.foam) {
+    const f = car.foam.userData;
+    f.left -= dt;
+    car.foam.visible = f.left > 0;
+    f.bubbles.rotation.y += dt * 2;
+  }
   return { pos: car.mesh.position, F, speed: was.distanceTo(car.mesh.position) };
+}
+
+// Bubbles and a sign over a floatie that has just been soaped.
+let foamSign;
+function foam() {
+  if (!foamSign) {
+    const c = Object.assign(document.createElement('canvas'), { width: 256, height: 72 }), g = c.getContext('2d');
+    g.font = '900 52px system-ui,sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 10;
+    g.strokeStyle = '#fff';
+    g.strokeText('SOAPED', 128, 38);
+    g.fillStyle = '#ff3fa8';
+    g.fillText('SOAPED', 128, 38);
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    foamSign = { sign: new THREE.SpriteMaterial({ map, depthTest: false }), ball: new THREE.SphereGeometry(1, 10, 8), suds: [0xffffff, 0xffc4e8].map(color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .8 })) };
+  }
+  const all = new THREE.Group(), bubbles = new THREE.Group(), sign = new THREE.Sprite(foamSign.sign);
+  for (let i = 0; i < 16; i++) {
+    const m = new THREE.Mesh(foamSign.ball, foamSign.suds[i % 2]), a = i * 2.4, r = 1 + (i % 3) * .2;
+    m.position.set(Math.cos(a) * r, .2 + (i % 5) * .32, Math.sin(a) * r);
+    m.scale.setScalar(.18 + (i % 4) * .07);
+    bubbles.add(m);
+  }
+  sign.position.y = 3;
+  sign.scale.set(2.6, .73, 1);
+  sign.renderOrder = 11;
+  all.add(bubbles, sign);
+  all.userData = { bubbles, left: 0 };
+  return all;
 }
 
 function raceTick(now, dt) {
@@ -653,8 +728,9 @@ function raceTick(now, dt) {
       toHost({ t: 'done' });
       if (!race) return;          // the host's race ends here if it was last
     }
-    if (!HOST && now - race.sent > 66) { race.sent = now; send({ t: 'pos', s: pack(me) }); }
-    if (HOST && H.race) { const e = H.race.ents.get(myId); if (e) e.state = pack(me); }
+    if (!HOST && now - hostClock.asked > 1000) { hostClock.asked = now; send({ t: 'ping', c: now }); }
+    if (!HOST && now - race.sent > 66) { race.sent = now; send({ t: 'pos', s: pack(me), v: r1(me.v), at: Math.round(hostNow()) }); }
+    if (HOST && H.race) { const e = H.race.ents.get(myId); if (e) { e.state = pack(me); e.v = me.v; e.at = now; } }
   }
   if (me && me.pool) {
     swim(me, keys || race.steer, race.jump, dt);
@@ -690,8 +766,9 @@ function raceTick(now, dt) {
     }
     const p = race.spot;
     const good = p && p.s > me.air.from + 60;
-    marker.position.copy(!p ? me.air.p : p.pool ? p.p : T.surface(p.s, p.a, .6)).y += p ? 0 : -12;
-    marker.material.color.set(!p ? 0xff4f4f : good ? 0x4cc38a : 0xffffff);
+    marker.visible = !!p;                     // no circle means no slide under you
+    if (p) marker.position.copy(p.pool ? p.p : T.surface(p.s, p.a, .6));
+    marker.material.color.set(good ? 0x4cc38a : 0xffffff);
     marker.scale.setScalar(good ? 1.4 + Math.sin(now / 80) * .2 : 1);
   }
   if (mine) {

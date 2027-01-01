@@ -65,7 +65,7 @@ const RACERS = (() => {
     cactus(g) { add(g, 'ball', 0x3f9e55, [0, 1.05, 0], [.38, .8, .38]); [-1, 1].forEach(s => { add(g, 'ball', 0x3f9e55, [s * .48, 1.0, 0], [.22, .12, .14]); add(g, 'ball', 0x3f9e55, [s * .62, 1.22, 0], [.13, .3, .13]); }); add(g, 'ball', 0xff77a8, [0, 1.88, 0], [.17, .11, .17]); eyes(g, 1.32, -.35, .14); },
     burger(g) { add(g, 'ball', 0xd9953f, [0, .68, 0], [.6, .24, .6]); add(g, 'cyl', 0x6b3a1c, [0, .9, 0], [.62, .18, .62]); add(g, 'box', 0xffd23f, [0, 1.0, 0], [.92, .05, .92]); add(g, 'cyl', 0x5fc24a, [0, 1.07, 0], [.66, .07, .66]); add(g, 'ball', 0xe8a750, [0, 1.35, 0], [.6, .36, .6]); eyes(g, 1.42, -.57, .19); },
     robot(g) { add(g, 'box', 0x9fb2c4, [0, .65, 0], [.75, .6, .55]); add(g, 'box', 0xc7d6e3, [0, 1.3, 0], [.85, .62, .6]); add(g, 'cyl', 0x5d6b7a, [0, 1.75, 0], [.04, .3, .04]); add(g, 'ball', 0xff3b30, [0, 1.93, 0], .11); [-1, 1].forEach(s => add(g, 'cyl', 0x5d6b7a, [s * .47, 1.3, 0], [.12, .1, .12], [0, 0, 1.57])); eyes(g, 1.38, -.32, .2, .11); add(g, 'box', 0x2b3440, [0, 1.12, -.31], [.4, .08, .03]); },
-    // You: a little swimmer whose head is your cartoon selfie (added in make).
+    // You: a little swimmer whose head is your selfie (added in make).
     selfie(g) { add(g, 'ball', 0x2f7de1, [0, .62, 0], [.4, .48, .34]); [-1, 1].forEach(s => add(g, 'ball', 0xf0c3a0, [s * .58, .95, 0], [.1, .34, .1], [0, 0, -s * .7])); [-1, 1].forEach(s => add(g, 'ball', 0xf0c3a0, [s * .22, .55, -.66], [.13, .12, .2])); },
     // Secret ones, for a lot of wins.
     goldie(g) { critter(g, 0xffbf1f); add(g, 'cone', 0xff7b1c, [0, 1.12, -.52], [.18, .32, .1], [-1.57, 0, 0]); eyes(g, 1.35, -.38, .16); add(g, 'cyl', 0xffe36b, [0, 1.68, 0], [.25, .16, .25]); for (let i = 0; i < 5; i++) { const a = i * Math.PI * .4; add(g, 'cone', 0xffe36b, [Math.cos(a) * .2, 1.86, Math.sin(a) * .2], [.07, .22, .07]); add(g, 'ball', 0xff3b6b, [Math.cos(a) * .24, 1.68, Math.sin(a) * .24], .045); } },
@@ -89,15 +89,15 @@ const RACERS = (() => {
   function face(url) {
     if (faces[url]) return faces[url];
     const c = document.createElement('canvas');
-    c.width = c.height = 128;
+    c.width = c.height = 320;
     const tex = new THREE.CanvasTexture(c), img = new Image();
     tex.colorSpace = THREE.SRGBColorSpace;
     const f = faces[url] = { ok: false, tag: new THREE.SpriteMaterial({ map: tex, alphaTest: .5 }) };
     f.ready = new Promise(done => {
       img.onload = () => {
         const x = c.getContext('2d');
-        x.arc(64, 64, 62, 0, 7); x.save(); x.clip(); x.drawImage(img, 0, 0, 128, 128); x.restore();
-        x.lineWidth = 5; x.strokeStyle = '#fff'; x.stroke();
+        x.arc(160, 160, 155, 0, 7); x.save(); x.clip(); x.drawImage(img, 0, 0, 320, 320); x.restore();
+        x.lineWidth = 12; x.strokeStyle = '#fff'; x.stroke();
         tex.needsUpdate = true;
         f.ok = true;
         done();

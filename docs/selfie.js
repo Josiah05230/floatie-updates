@@ -1,26 +1,8 @@
-// A selfie, turned into a cartoon face on this phone. It goes to nobody but the friends in your game.
+// A selfie, used just as taken, as your face. It goes to nobody but the friends in your game.
 'use strict';
 const SELFIE = (() => {
-  const N = 128;
+  const N = 320;
   const canvas = () => Object.assign(document.createElement('canvas'), { width: N, height: N });
-  // Smooth, brighten, flatten into a few shades, then ink the edges.
-  function cartoon(shot) {
-    const c = canvas(), x = c.getContext('2d');
-    x.filter = 'blur(1.1px) saturate(1.5) brightness(1.08) contrast(1.12)';
-    x.drawImage(shot, 0, 0);
-    const img = x.getImageData(0, 0, N, N), d = img.data;
-    const lum = new Float32Array(N * N);
-    for (let i = 0; i < N * N; i++) lum[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11;
-    const at = (i, j) => lum[Math.max(0, Math.min(N - 1, j)) * N + Math.max(0, Math.min(N - 1, i))];
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const gx = at(i + 1, j - 1) + 2 * at(i + 1, j) + at(i + 1, j + 1) - at(i - 1, j - 1) - 2 * at(i - 1, j) - at(i - 1, j + 1);
-      const gy = at(i - 1, j + 1) + 2 * at(i, j + 1) + at(i + 1, j + 1) - at(i - 1, j - 1) - 2 * at(i, j - 1) - at(i + 1, j - 1);
-      const ink = Math.hypot(gx, gy) > 120 ? .3 : 1, p = (j * N + i) * 4;
-      for (let k = 0; k < 3; k++) d[p + k] = Math.min(255, Math.round(d[p + k] / 51) * 51) * ink;
-    }
-    x.putImageData(img, 0, 0);
-    return c.toDataURL('image/jpeg', .8);
-  }
   // The middle square of a picture, the part inside the circle on screen.
   function square(source, w, h, part, mirror) {
     const c = canvas(), x = c.getContext('2d'), s = Math.min(w, h) * part;
@@ -53,7 +35,7 @@ const SELFIE = (() => {
     el('cam-msg').textContent = '';
     state('live');
     try {
-      const got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      const got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
       if (mine !== turn) { for (const t of got.getTracks()) t.stop(); return; }
       stream = got;
       el('cam-video').srcObject = got;
@@ -67,7 +49,7 @@ const SELFIE = (() => {
     }
   }
   function preview(shot) {
-    made = cartoon(shot);
+    made = shot.toDataURL('image/jpeg', .9);
     el('cam-shot').src = made;
     stop();
     state('shot');
