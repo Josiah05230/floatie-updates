@@ -1034,7 +1034,8 @@ function drawTabs() {
   $('tabs').textContent = '';
   for (const t of ['Rider', 'Floatie', 'World', 'Slide', 'Sky']) {
     if (t === 'Slide' && !slide) continue;
-    $('tabs').append(Object.assign(document.createElement('button'), { textContent: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; $('o-msg').textContent = ''; drawTabs(); } }));
+    const ICON = { Rider: 'account', Floatie: 'tire', World: 'map', Slide: 'water', Sky: 'weather-partly-cloudy' };
+    $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; $('o-msg').textContent = ''; drawTabs(); } }));
   }
   for (const p of document.querySelectorAll('[data-tab]')) p.hidden = p.dataset.tab !== tab;
 }
@@ -1054,7 +1055,7 @@ function drawLobby() {
   $('menu').classList.toggle('crowd', lobby.players.length > 1);
   // The app must not reload for an update while friends are here.
   if (HOST && window.Android && Android.busy) Android.busy(lobby.players.length > 1);
-  $('bots').textContent = lobby.bots ? 'Bots on' : 'Bots off';
+  $('bots').ariaPressed = lobby.bots;
   $('bots').classList.toggle('on', lobby.bots);
   if (!HOST) $('msg').textContent = kicked ? 'You were removed from the room' : lobby.racing ? 'Race running, you are in the next one' : 'Waiting for the host to start';
   $('start').disabled = lobby.racing;
@@ -1117,9 +1118,8 @@ function drawSettings() {
     b.onclick = () => { setCfg('ring', c); drawGrid(); drawLooks(); hello(); };
     $('rings').append(b);
   }
-  $('hub-races').hidden = !HOST;
-  $('hub-app').hidden = !(window.Android && Android.check);
-  $('hub-alerts').hidden = !(window.Android && Android.alerts);
+  const can = { races: HOST, app: !!(window.Android && Android.check), alerts: !!(window.Android && Android.alerts) };
+  for (const b of $('stabs').children) b.hidden = can[b.dataset.to] === false;
   drawAlerts();
   if (window.Android && Android.version) $('ver').textContent = 'App ' + Android.version();
 }
@@ -1137,24 +1137,17 @@ for (const k of ['turn', 'air', 'hop', 'dist', 'height', 'vol', 'field']) {
   i.onpointercancel = () => { if (was !== undefined) setCfg(k, was); };   // the page took the drag to scroll
 }
 $('vol').onchange = () => { SOUND.start(); SOUND.play('boost'); };
-// One page of settings at a time, none long enough to scroll.
-let setPage = null;
+// Settings are tabs along the top, one tap each and none long enough to scroll.
 const PAGE_NAMES = { controls: 'Controls', camera: 'Camera', sound: 'Sound and graphics', alerts: 'Alerts', 'who-alerts': 'Friend alerts', races: 'Your races', app: 'Updates' };
 function showPage(name) {
-  setPage = name;
-  $('set-title').textContent = name ? PAGE_NAMES[name] : 'Settings';
-  $('hub').hidden = !!name;
+  $('set-title').textContent = PAGE_NAMES[name];
   for (const p of document.querySelectorAll('[data-page]')) p.hidden = p.dataset.page !== name;
-  $('set-close').textContent = name ? 'Back' : 'Done';
+  for (const b of $('stabs').children) b.classList.toggle('sel', b.dataset.to === (name === 'who-alerts' ? 'alerts' : name));
 }
-for (const b of document.querySelectorAll('[data-to]')) b.onclick = () => showPage(b.dataset.to);
+for (const b of $('stabs').children) b.onclick = () => showPage(b.dataset.to);
 function openSettings(name) { showPage(name); drawSettings(); $('settings').classList.add('on'); }
-$('gear').onclick = () => openSettings(null);
-$('set-close').onclick = () => {
-  if (setPage === 'who-alerts') return showPage('alerts');
-  if (setPage) return showPage(null);
-  $('settings').classList.remove('on');
-};
+$('gear').onclick = () => openSettings('controls');
+$('set-close').onclick = () => $('settings').classList.remove('on');
 const ALERTS = { invite: 'On', playing: 'On', night: 'Off', every: '1 hour', mute: [] };
 const alertPrefs = () => ({ ...ALERTS, ...store.get('alerts', {}) });
 function setAlert(k, v) {
@@ -1349,12 +1342,17 @@ function drawFriends() {
   list.hidden = !list.children.length;
   const playing = Object.values(live).filter(l => l.playing && l.room !== ROOM).length;
   const asking = Object.keys(requests).filter(u => !friends[u]).length;
-  $('friends-btn').textContent = playing ? `Profile (${playing} playing)` : asking ? `Profile (${asking} new)` : 'Profile';
+  if (playing || asking) $('friends-btn').dataset.badge = playing || asking;
+  else delete $('friends-btn').dataset.badge;
   $('friends-btn').classList.toggle('on', playing + asking > 0);
   if (offline) $('f-msg').textContent = 'No connection. Friends need the internet.';
   else if ($('f-msg').textContent.startsWith('No connection')) $('f-msg').textContent = '';
   paged(list, Math.max(2, Math.floor((innerHeight - 500) / 60)));
-  $('f-alerts').hidden = !(window.Android && Android.alerts);
+  $('f-alert').hidden = !(window.Android && Android.alerts);
+  $('f-google').hidden = !(SOCIAL && window.Android && Android.google);
+  $('f-google').textContent = FRIENDS.signedIn() ? 'Google \u2713' : 'Google';
+  $('f-google').disabled = FRIENDS.signedIn();
+  $('f-alerts').hidden = $('f-alert').hidden && $('f-google').hidden;
 }
 $('friends-btn').onclick = () => {
   const mine = store.get('record', {});
@@ -1377,6 +1375,16 @@ if (SOCIAL) {
   };
   codeInput($('f-add'), 6, () => $('f-go').click());
   $('f-alert').onclick = () => openSettings('alerts');
+$('f-google').onclick = () => { $('f-msg').textContent = ''; Android.google(); };
+window.onGoogle = (idToken, why) => {
+  if (!idToken) { $('f-msg').textContent = why; return; }
+  $('f-msg').textContent = 'Signing in...';
+  FRIENDS.google(idToken).then(moved => {
+    if (moved) return location.reload();          // another phone's save: start again with it
+    $('f-msg').textContent = 'Signed in. Your progress is saved.';
+    drawFriends();
+  }).catch(e => { console.warn('google', e.message); $('f-msg').textContent = 'Could not sign in. Try again.'; });
+};
   window.onAlerts = drawAlerts;
   // A room can be joined over the internet when we host on the app or the web, or are a guest in it.
   FRIENDS.start({ invited: showInvite, room: () => HOST ? (ONLINE || window.Android ? ROOM : null) : ONLINE ? ROOM : null, changed: () => {
@@ -1396,7 +1404,7 @@ $('pwa').onclick = () => { if (installer) installer.prompt(); installer = null; 
 
 // ---------- updates between races ----------
 // A newer game is picked up in the menu, between races, without closing it. Friends reload and rejoin.
-const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'worlds.js', 'chat.js', 'friends.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
+const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'icons.js', 'selfie.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'worlds.js', 'chat.js', 'friends.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
 const latestVersion = () => fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(Number);
 // The app downloads new files itself; a web page only has to load them again.
 const APP_FILES = !!(window.Android && Android.install) && location.hostname === '127.0.0.1';

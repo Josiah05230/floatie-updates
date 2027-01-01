@@ -102,6 +102,14 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 #chat-line input{flex:1;min-width:0}
 #chat-line button{flex:0 0 auto;width:auto;min-height:44px;padding:0 14px}
 .look.lock{filter:grayscale(1) brightness(.55)}
+#stabs,#tabs{gap:4px}
+#stabs{width:100%;max-width:440px}
+#stabs button,#tabs button{display:flex;align-items:center;justify-content:center;padding:4px}
+#stabs button.sel,#tabs button.sel{color:#4CC38A}
+#friends-btn{position:relative}
+#friends-btn[data-badge]::after{content:attr(data-badge);position:absolute;top:4px;right:8px;min-width:18px;border-radius:9px;background:#4CC38A;color:#0B0B0D;font-size:12px;line-height:18px}
+#bots:not(.on){opacity:.45}
+button[hidden]{display:none}
 /* Nothing in the app scrolls: long lists are pages. */
 [hidden]{display:none!important}
 .screen{overflow:hidden}
@@ -111,9 +119,8 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 .pager button{min-height:40px;min-width:64px;padding:4px}
 #outfit{justify-content:flex-end}
 #menu:has(~ #outfit.on){visibility:hidden}
-#outfit .seg,#hub,#outfit>.panel{width:100%;max-width:440px}
+#outfit .seg,#outfit>.panel{width:100%;max-width:440px}
 #outfit .seg button{background:rgba(21,22,25,.93);padding:4px;font-size:14px}
-#hub{display:flex;flex-direction:column;gap:10px}
 .set[data-page]{gap:6px}
 #al-more{gap:6px}
 #al-list button.sel{border:2px solid #4CC38A}
@@ -128,6 +135,7 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 @media (max-height:720px){
 .screen{gap:8px}
 h1{font-size:28px}
+#set-title{display:none}
 #menu h1{font-size:30px;top:calc(8px + env(safe-area-inset-top))}
 #menu .panel{padding:8px}
 #menu input{padding:8px}
@@ -204,11 +212,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="panel"><div id="games"></div><div class="seg" id="levels" hidden></div></div>
   <div class="panel" id="lobby"><div id="players"></div></div>
   <div id="msg">Connecting...</div>
-  <div class="row"><button id="outfit-btn">Outfit</button><button id="friends-btn">Profile</button><button id="gear">Settings</button></div>
+  <div class="row"><button id="outfit-btn" data-icon="palette" aria-label="Outfit"></button><button id="friends-btn" data-icon="account" aria-label="Profile"></button><button id="gear" data-icon="cog" aria-label="Settings"></button></div>
   <div class="row" id="hostRow" hidden>
-    <button id="invite-btn">Invite</button>
-    <button id="join-btn" hidden>Join</button>
-    <button id="bots">Bots on</button>
+    <button id="invite-btn" data-icon="send" aria-label="Invite"></button>
+    <button id="join-btn" data-icon="wifi" aria-label="Join a game" hidden></button>
+    <button id="bots" data-icon="robot" aria-label="Bots"></button>
   </div>
   <div class="row"><button id="own" hidden>Back to my own game</button></div>
   <button class="go" id="in-app" hidden>Open in the app</button>
@@ -233,7 +241,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="panel" data-tab="Slide"><div class="looks" id="slides"></div></div>
   <div class="panel" data-tab="Sky"><div class="looks" id="skys"></div></div>
   <div class="small" id="o-msg"></div>
-  <button class="go" id="outfit-close">Done</button>
+  <button class="go" id="outfit-close" data-icon="check-circle" aria-label="Done"></button>
 </div>
 
 <div id="speedfx"></div>
@@ -246,7 +254,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <div id="pop"></div>
 <button id="jump">HOP</button>
 <button id="duck">DUCK</button>
-<button id="quit">Leave</button>
+<button id="quit" data-icon="logout" aria-label="Leave"></button>
 <div class="screen" id="leaving">
   <div class="panel" style="text-align:center">Leave this race?</div>
   <button id="leave">Leave race</button>
@@ -262,21 +270,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 </div>
 
 <div class="screen" id="settings">
-  <h1 id="set-title">Settings</h1>
-  <div id="hub">
-    <button data-to="controls">Controls</button>
-    <button data-to="camera">Camera</button>
-    <button data-to="sound">Sound and graphics</button>
-    <button data-to="alerts" id="hub-alerts">Alerts</button>
-    <button data-to="races" id="hub-races">Your races</button>
-    <button data-to="app" id="hub-app">Updates</button>
-    <button id="defaults">Reset to normal</button>
-  </div>
+  <div class="seg" id="stabs"><button data-to="controls" data-icon="tune-variant" aria-label="Controls"></button><button data-to="camera" data-icon="video" aria-label="Camera"></button><button data-to="sound" data-icon="speaker" aria-label="Sound and graphics"></button><button data-to="alerts" data-icon="bell" aria-label="Alerts"></button><button data-to="races" data-icon="trophy" aria-label="Your races"></button><button data-to="app" data-icon="download" aria-label="Updates"></button></div>
+  <h1 id="set-title">Controls</h1>
   <div class="panel set" data-page="controls">
-    <label>Turning on the slide <output id="o-turn"></output></label><input type="range" id="turn" min="50" max="150" step="10">
-    <label>Turning in the air <output id="o-air"></output></label><input type="range" id="air" min="50" max="150" step="10">
-    <label>Hop button size <output id="o-hop"></output></label><input type="range" id="hop" min="72" max="144" step="8">
-    <label>Hop button side</label><div class="seg" id="side"></div>
+    <label>Slide turn <output id="o-turn"></output></label><input type="range" id="turn" min="50" max="150" step="10">
+    <label>Air turn <output id="o-air"></output></label><input type="range" id="air" min="50" max="150" step="10">
+    <label>Hop size <output id="o-hop"></output></label><input type="range" id="hop" min="72" max="144" step="8">
+    <label>Hop side</label><div class="seg" id="side"></div>
   </div>
   <div class="panel set" data-page="camera">
     <label>Distance <output id="o-dist"></output></label><input type="range" id="dist" min="60" max="170" step="10">
@@ -288,20 +288,20 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
     <label>Graphics</label><div class="seg" id="gfx"></div>
   </div>
   <div class="panel set" data-page="alerts">
-    <label>Alerts when the game is closed</label><div class="seg" id="al-on"></div>
+    <label>Alerts</label><div class="seg" id="al-on"></div>
     <div class="set" id="al-more">
       <label>Invites</label><div class="seg" id="al-invite"></div>
-      <label>A friend starts playing</label><div class="seg" id="al-playing"></div>
-      <label>Quiet 9pm to 7am</label><div class="seg" id="al-night"></div>
-      <label>Same friend again after</label><div class="seg" id="al-every"></div>
-      <button id="al-friends">Choose friends</button>
+      <label>Friend playing</label><div class="seg" id="al-playing"></div>
+      <label>Quiet 9pm-7am</label><div class="seg" id="al-night"></div>
+      <label>Repeat</label><div class="seg" id="al-every"></div>
+      <button id="al-friends" data-icon="account-group" aria-label="Choose friends"></button>
     </div>
   </div>
   <div class="panel set" data-page="who-alerts">
-    <label>Alerts from</label><div class="set" id="al-list"></div>
+    <label>Friends</label><div class="set" id="al-list"></div>
   </div>
   <div class="panel set" data-page="races">
-    <label>Racers (bots fill in) <output id="o-field"></output></label><input type="range" id="field" min="2" max="12" step="1">
+    <label>Racers <output id="o-field"></output></label><input type="range" id="field" min="2" max="12" step="1">
     <label>Mystery boxes</label><div class="seg" id="items"></div>
     <label>Bot skill</label><div class="seg" id="skill"></div>
     <label>Slide length</label><div class="seg" id="len"></div>
@@ -313,7 +313,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
     <button id="get" hidden>Download new app</button>
     <div class="small" id="ver"></div>
   </div>
-  <button class="go" id="set-close">Done</button>
+  <div class="row"><button id="defaults">Reset</button><button class="go" id="set-close" data-icon="check-circle" aria-label="Done"></button></div>
 </div>
 
 <div class="screen" id="newver">
@@ -340,13 +340,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <div class="screen" id="friends">
   <h1>Profile</h1>
   <div class="panel" id="me"><img id="face" alt=""><div><div id="me-name"></div>
-    <div class="stats"><div><b id="me-wins">0</b> <span class="small">wins</span></div><div><b id="me-plays">0</b> <span class="small">races</span></div></div></div></div>
-  <div class="panel" style="text-align:center" id="f-mine"><div class="small">Your friend code</div><div id="f-code">......</div></div>
-  <div class="row" id="f-row"><input id="f-add" placeholder="Friend's code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" class="codein"><button id="f-go">Add</button></div>
+    <div class="stats"><div data-icon="trophy" aria-label="Wins"> <b id="me-wins">0</b></div><div data-icon="road" aria-label="Races"> <b id="me-plays">0</b></div></div></div></div>
+  <div class="panel" style="text-align:center" id="f-mine"><div class="small">Friend code</div><div id="f-code">......</div></div>
+  <div class="row" id="f-row"><input id="f-add" placeholder="Friend's code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" class="codein"><button id="f-go" data-icon="plus" aria-label="Add friend"></button></div>
   <div class="small" id="f-msg"></div>
   <div class="panel" id="f-list" hidden></div>
-  <div class="row" id="f-alerts" hidden><button id="f-alert">Alerts</button></div>
-  <button class="go" id="f-close">Done</button>
+  <div class="row" id="f-alerts" hidden><button id="f-alert" data-icon="bell" aria-label="Alerts"></button><button id="f-google" aria-label="Google sign in">Google</button></div>
+  <button class="go" id="f-close" data-icon="check-circle" aria-label="Done"></button>
 </div>
 
 <div class="screen" id="invited">
@@ -380,6 +380,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <script src="fx.js"></script>
 <script src="peerjs.min.js"></script>
 <script src="net.js"></script>
+<script src="icons.js"></script>
 <script src="selfie.js"></script>
 <script src="chat.js"></script>
 <script src="friends.js"></script>

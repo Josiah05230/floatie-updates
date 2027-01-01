@@ -110,6 +110,47 @@ const FRIENDS = (() => {
     invited(null);
   }
   const answer = uid => db('DELETE', `invites/${account.uid}/${uid}`);
+  // Google sign-in is optional. It keeps wins, unlocks, friend code and friends when the phone changes.
+  async function google(idToken) {
+    await refresh();
+    const idp = async link => post(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${KEY}`, {
+      ...(link ? { idToken: await signIn() } : {}), postBody: `id_token=${encodeURIComponent(idToken)}&providerId=google.com`,
+      requestUri: 'http://localhost', returnSecureToken: true, returnIdpCredential: true });
+    let got = await idp(true), old = [];
+    if (got.errorMessage === 'FEDERATED_USER_ID_ALREADY_LINKED') {
+      old = Object.values(friends).map(f => [f.code, f.name]);   // bring this phone's friends along
+      got = await idp(false);
+    }
+    if (got.errorMessage || !got.idToken) throw new Error(got.errorMessage || 'no token');
+    const same = got.localId === account.uid;
+    token = got.idToken; until = Date.now() + 3000000;
+    account = { uid: got.localId, refresh: got.refreshToken, code: same ? account.code : '', google: true };
+    store.set('account', account);
+    const saved = await db('GET', 'saves/' + account.uid);
+    if (!same && saved?.code) { account.code = saved.code; store.set('account', account); }
+    if (!same && saved) { for (const k of ['skin', 'name', ...LOOKS]) if (saved[k]) store.set(k, saved[k]); if (saved.name) document.getElementById('name').value = saved.name; }
+    await sync(saved);
+    for (const [code, name] of old) await add(code, name).catch(e => console.warn('friend not carried over', e.message));
+    await refresh();
+    return !same && !!saved;
+  }
+  // Wins and races only ever go up, so the larger of phone and cloud is right.
+  const LOOKS = ['slide', 'sky', 'world', 'ride'];
+  let sent = '';
+  async function sync(saved) {
+    if (!account?.google) return;
+    const here = () => JSON.stringify([store.get('record', {}), account.code, myName(), store.get('skin', 'duck'), ...LOOKS.map(k => store.get(k, null))]);
+    if (saved === undefined) {
+      if (here() === sent) return;
+      saved = await db('GET', 'saves/' + account.uid);   // another phone may be ahead
+    }
+    const mine = store.get('record', {});
+    const record = { wins: Math.max(mine.wins || 0, saved?.record?.wins || 0), plays: Math.max(mine.plays || 0, saved?.record?.plays || 0) };
+    store.set('record', record);
+    const next = { record, code: account.code, name: myName(), skin: store.get('skin', 'duck'), ...Object.fromEntries(LOOKS.map(k => [k, store.get(k, null)])) };
+    await db('PUT', 'saves/' + account.uid, next);
+    sent = here();
+  }
   // The app watches for these friends while it is closed.
   function watch() {
     if (window.Android && Android.watch && account?.uid) Android.watch(JSON.stringify({ opts: store.get('alerts', {}), key: KEY, db: DB, uid: account.uid, refresh: account.refresh, friends: Object.keys(friends) }));
@@ -142,11 +183,12 @@ const FRIENDS = (() => {
   }
   let offline = false;
   async function tick() {
-    try { await beat(); await refresh(); await flush(); offline = false; }
+    try { await beat(); await refresh(); await flush(); await sync(); offline = false; }
     catch (e) { if (!offline) console.warn('friends offline', e.message); offline = true; changed(); }
   }
   return {
-    watch,
+    watch, google,
+    signedIn: () => !!account?.google,
     start(opts) {
       account = store.get('account', null);   // here, not above: store comes with game.js, which loads after this file
       room = opts.room; changed = opts.changed; invited = opts.invited;
