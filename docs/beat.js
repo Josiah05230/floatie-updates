@@ -31,7 +31,7 @@
   };
   // Bots are worked out from the seed too: which blocks each one fluffs.
   const fails = (C, seed, i, skill) => { const rand = rng(seed + 7919 * (i + 1)); return C.blocks.flatMap((k, n) => rand() < (1 - skill) * .3 + (C.song.grow ? k.b / 12000 : 0) ? [n] : []); };
-  const hopY = (b, from) => from !== null && b - from < AIR ? Math.sin(Math.PI * (b - from) / AIR) * 2.6 : 0;
+  const hopY = (b, from) => from !== null && b >= from && b - from < AIR ? Math.sin(Math.PI * (b - from) / AIR) * 2.6 : 0;
   const clears = (block, y, duck) => block.arch ? duck : y > .8;
 
   function river(C, lanes) {
@@ -133,7 +133,7 @@
           }
         }
         if (race.level !== 'Endless' && b >= C.song.beats) { race.done = true; toHost({ t: 'done', hits: me.hits }); if (!race) return; pop('Finished!', '#ffe95c'); }
-        if (now - race.sent > 80) { race.sent = now; toHost({ t: 'mini', s: [r1(me.from ?? -9), r1(me.duck)] }); }
+        if (now - race.sent > 80) { race.sent = now; toHost({ t: 'mini', s: [r1(me.from ?? -9), r1(me.duck), r1(me.hurt)] }); }
       }
       race.jump = race.down = false;
       const u = race.group.userData, scroll = b * UNIT;
@@ -147,9 +147,12 @@
           const i = C.blocks.findIndex(k => k.b > b - .5), k = C.blocks[i];
           if (k && !c.fails.includes(i)) { if (k.arch) { if (k.b - b < .45) ducked = k.b - .45; } else if (k.b - b < AIR / 2) from = k.b - AIR / 2; }
           if (c.fails.includes(i - 1) || c.fails.includes(i)) { const h = C.blocks[c.fails.includes(i) ? i : i - 1]; if (b >= h.b) hurt = h.b; }
-        } else if (c.net) [from, ducked] = c.net;
+        } else if (c.net) [from, ducked, hurt = -9] = c.net;
         const out = c.gone || (c.id === myId && race.out);
-        const y = hopY(b, from), low = b - ducked < AIR;
+        const low = b - ducked < AIR && b - ducked > -.5;
+        // News of another player's hop arrives late, part way up: ease to it instead of jumping there.
+        c.y = c.id === myId ? hopY(b, from) : (c.y || 0) + (hopY(b, from) - (c.y || 0)) * Math.min(1, dt * 18);
+        const y = c.y;
         c.mesh.visible = !out;
         c.mesh.position.set(c.lane, y + Math.sin(clock.value * 9 + c.lane) * .05, 0);
         c.mesh.rotation.set(0, Math.PI, 0);

@@ -136,8 +136,13 @@ if (BOTH) {
 // A key kept on each phone, so wins follow the player even if the name changes.
 const key = store.get('key', null) || Math.random().toString(36).slice(2, 12);
 store.set('key', key);
+// Friends needs the internet, so it runs on our own page, not on a hotspot host's address.
+// Automated tests stay off the real Firebase (it limits new accounts per hour) unless they ask for it.
+const SOCIAL = (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')
+  && (!navigator.webdriver || !!localStorage.getItem('ff.testfriends'));
+const myFriendCode = () => store.get('account', null)?.code || (window.Android && Android.friendCode ? Android.friendCode() : '');
 // Each phone also remembers its own record, so unlocks follow a player to another host.
-const hello = () => toHost({ t: 'hello', key, name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, ride: looks.ride, face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
+const hello = () => toHost({ t: 'hello', key, fc: myFriendCode(), name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, ride: looks.ride, face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
 
 // ---------- host ----------
 const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide') };
@@ -197,7 +202,7 @@ function hostGot(id, m) {
     const w = winsOf(k);
     const ok = RACERS.byId[m.skin] && RACERS.earned(RACERS.byId[m.skin], w, playsOf(k));
     if (!H.players.has(id)) toOne(id, { t: 'chatlog', list: CHAT.history() });
-    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null });
+    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '' });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
     rejoin(id, k);
     return sendLobby();
@@ -210,6 +215,7 @@ function hostGot(id, m) {
   if (m.t === 'leave') return dropRacer(e.id);
   if (m.t === 'out') return knockOut(H.race, e);
   if (m.t === 'mini') { e.state = m.s; e.at = performance.now(); return; }
+  if (m.t === 'take') return take(m.k);
   if (m.t === 'soap') return toAll({ t: 'soap', from: e.id, s: +m.s || 0 });
   if (m.t === 'soaped') return toAll({ t: 'foam', id: e.id, by: m.by });
   if (m.t === 'pos' && !e.done) { e.state = m.s; e.v = +m.v || 0; e.at = +m.at || performance.now(); }
@@ -225,10 +231,15 @@ function hostGone(id) {
   sendLobby();
 }
 const HOLD = 30000;
+// A hoop (number) or mystery box ('i' + number) someone got: gone for everyone.
+function take(k) {
+  (H.race.taken ||= new Set()).add(k);
+  toAll({ t: 'took', k });
+}
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
 const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, ride, face, lane, bot }) => ({ id, name, skin, ring, ride, face, lane, skill: bot?.skill }));
-const raceMsg = R => ({ t: 'race', game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, ents: entsMsg(R.ents) });
+const raceMsg = R => ({ t: 'race', taken: R.taken && [...R.taken], game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, ents: entsMsg(R.ents) });
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
   if (!e) return;
@@ -248,7 +259,7 @@ function dropRacer(id) {
   sendLobby();
 }
 function sendLobby() {
-  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, face }) => ({ id, name, skin, ring, face })) });
+  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, face, fc }) => ({ id, name, skin, ring, face, fc })) });
 }
 function hostStart() {
   if (H.race || !H.players.size) return;
@@ -323,6 +334,7 @@ function hostTick(now, dt) {
     const car = race.cars.get(e.id);
     if (!car) continue;
     step(race.track, car, botDrive(race.track, car, e.bot, dt, race.cars.values()), dt, race.cars.values(), e.bot.skill);
+    if (car.took !== null) { gotTaken(car.took); take(car.took); }
     if (car.event === 'item' && useItem(car, ![...race.cars.values()].some(c => c !== car && progress(c) > progress(car))) === 'soap') toAll({ t: 'soap', from: car.id, s: progress(car) });
     e.state = pack(car);
     e.v = car.v;
@@ -431,6 +443,7 @@ function clientGot(m) {
     const c = race.cars.get(m.id);
     if (c) { if (!c.pool) enterPool(c); c.pool.net = m.p; }
   }
+  if (m.t === 'took' && race?.track) gotTaken(m.k);
   if (m.t === 'soap' && race) for (const c of race.cars.values()) {
     if (c.id === m.from || c.pool || c.shield > 0 || !(c.id === myId || (HOST && c.bot)) || progress(c) <= m.s) continue;
     c.soap = 4;
@@ -568,6 +581,11 @@ const r1 = x => Math.round(x * 100) / 100;
 const progress = c => c.air ? c.air.from + c.v * c.air.t * .9 : c.flying && c.net ? c.net[0] : c.s;
 const pack = c => c.air ? [r1(progress(c)), 0, r1(c.air.p.x), r1(c.air.p.y), r1(c.air.p.z)] : [r1(c.s), r1(c.a)];
 
+function gotTaken(k) {
+  race.track.taken.add(k);
+  if (typeof k === 'number') race.group.userData.takeRing(k);
+}
+
 function startRace(m) {
   endRace();
   dropDemo();
@@ -582,6 +600,7 @@ function startRace(m) {
   }
   $('bar').innerHTML = m.ents.map(e => `<i data-id="${e.id}" style="background:#${(e.ring ?? RACERS.byId[e.skin].ring).toString(16).padStart(6, '0')};${e.id === myId ? 'width:22px;height:22px;left:-7px;z-index:2' : ''}"></i>`).join('');
   if (!m.items) track.items = [];
+  for (const k of m.taken || []) gotTaken(k);
   const box = new THREE.BoxGeometry(1.15, 1.15, 1.15);
   race.boxes = track.items.map(b => {
     const mesh = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0xc45cff, transparent: true, opacity: .75 }));
@@ -752,6 +771,7 @@ function raceTick(now, dt) {
   if (me && me.gone && !race.out) { race.out = true; pop('Out!', '#ff8a8a'); SOUND.play('splash'); }
   if (me && left <= 0 && !race.done && !race.out) {
     step(T, me, input, dt, race.cars.values());
+    if (me.took !== null) { gotTaken(me.took); toHost({ t: 'take', k: me.took }); }
     race.jump = false;
     if (!me.air) race.dive = false;
     const at = me.air ? me.air.p : T.surface(me.s, me.a);
@@ -810,7 +830,7 @@ function raceTick(now, dt) {
   const lost = !HOST && (race.offline || (!race.over && left < -1.5 && now - race.heard > 1500));
   $('nosignal').style.display = lost ? 'block' : 'none';
   if (race.offline && now - race.offline > 45000) { endRace(); return show('menu'); }
-  race.boxes.forEach((b, i) => { b.visible = !(me && me.hit.has('i' + i)); b.rotation.set(.5, now / 600 + i, .3); });
+  race.boxes.forEach((b, i) => { b.visible = !T.taken.has('i' + i); b.rotation.set(.5, now / 600 + i, .3); });
   if (me) {
     if (race.bubble.parent !== me.mesh) me.mesh.add(race.bubble);
     race.bubble.visible = me.shield > 0;
@@ -897,6 +917,7 @@ function show(id) {
   if (id !== 'menu') {                      // a race starting closes whatever was open on top
     $('settings').classList.remove('on');
     $('invite').classList.remove('on');
+    $('friends').classList.remove('on');
     SELFIE.close();
     if (document.activeElement) document.activeElement.blur();
   }
@@ -996,13 +1017,7 @@ function drawLobby() {
     c.className = 'chip';
     c.innerHTML = `<img src="${thumb(o.skin, o.ring, o.face, o.ride)}" alt="">`;
     c.append(o.name);
-    // The host taps a friend once to ask, and again to remove them.
-    if (HOST && o.id !== 'host') c.onclick = () => {
-      if (c.classList.contains('ask')) return kick(o.id, 'host');
-      c.classList.add('ask');
-      c.lastChild.textContent = 'Remove ' + o.name + '?';
-      setTimeout(drawLobby, 3000);
-    };
+    if (o.id !== myId) c.onclick = () => showWho(o);
     p.append(c);
   }
   // The app must not reload for an update while friends are here.
@@ -1013,6 +1028,32 @@ function drawLobby() {
   $('start').disabled = lobby.racing;
   $('start').textContent = lobby.racing ? 'Friends are still racing...' : 'Race!';
 }
+// Tapping someone in the room: ask to be friends, or (host) put them out.
+function showWho(o) {
+  $('who-face').src = thumb(o.skin, o.ring, o.face, o.ride);
+  $('who-name').textContent = o.name;
+  const { code, friends, live } = FRIENDS.state();
+  const uid = Object.keys(friends).find(u => friends[u].code === o.fc);
+  const canAsk = !!o.fc && o.fc !== (code || myFriendCode()) && !uid && (SOCIAL || !!(window.Android && Android.askLater));
+  $('who-add').hidden = !canAsk;
+  $('who-msg').textContent = uid ? (live[uid]?.mutual ? 'You are friends' : 'Request sent') : o.fc ? '' : 'Friends needs the app or the web game, with internet once.';
+  $('who-add').onclick = () => {
+    $('who-add').hidden = true;
+    if (!SOCIAL) { Android.askLater(o.fc); $('who-msg').textContent = 'Request goes out when you are back online.'; return; }
+    $('who-msg').textContent = 'Sending...';
+    FRIENDS.ask(o.fc, o.name).then(() => { $('who-msg').textContent = 'Request sent'; })
+      .catch(() => { $('who-msg').textContent = 'No connection. It will send later.'; });
+  };
+  $('who-kick').hidden = !HOST || o.id === 'host';
+  $('who-kick').textContent = 'Remove from room';
+  $('who-kick').onclick = () => {
+    if ($('who-kick').textContent !== 'Sure?') { $('who-kick').textContent = 'Sure?'; return; }
+    $('who').classList.remove('on');
+    kick(o.id, 'host');
+  };
+  $('who').classList.add('on');
+}
+$('who-close').onclick = () => $('who').classList.remove('on');
 $('rejoin').onclick = () => location.reload();
 $('name').addEventListener('change', () => { store.set('name', $('name').value.trim()); hello(); });
 
@@ -1054,7 +1095,13 @@ function setCfg(k, v) {
   applyCfg();
   drawSettings();
 }
-for (const k of ['turn', 'air', 'hop', 'dist', 'height', 'vol', 'field']) $(k).oninput = e => setCfg(k, +e.target.value);
+for (const k of ['turn', 'air', 'hop', 'dist', 'height', 'vol', 'field']) {
+  const i = $(k);
+  let was;
+  i.oninput = () => setCfg(k, +i.value);
+  i.onpointerdown = () => { was = cfg[k]; };
+  i.onpointercancel = () => { if (was !== undefined) setCfg(k, was); };   // the page took the drag to scroll
+}
 $('vol').onchange = () => { SOUND.start(); SOUND.play('boost'); };
 $('gear').onclick = () => { drawSettings(); $('settings').classList.add('on'); };
 $('set-close').onclick = () => $('settings').classList.remove('on');
@@ -1062,12 +1109,18 @@ $('defaults').onclick = () => { Object.assign(cfg, DEFAULTS); setCfg('turn', cfg
 // The app answers a check with what happened to the game files, and whether there is a newer app.
 $('check').onclick = () => { $('upd').textContent = 'Checking...'; $('get').hidden = true; Android.check(); };
 window.onUpdate = u => {
+  appNew = u.app;
   $('upd').textContent = u.game === 'offline' ? 'No internet, could not check.'
     : u.game === 'waiting' ? (APP_FILES ? 'Game update ready. It installs between races.' : 'Game update ready. It starts next time you open the app.')
     : u.app ? 'A new app version is out.' : 'You are up to date.';
   $('get').hidden = !u.app;
 };
 $('get').onclick = () => Android.download();
+// The app checks itself shortly after opening and asks once if there is a newer one.
+let appNew = false, asked = false;
+if (window.Android && Android.check) setTimeout(() => Android.check(), 6000);
+$('nv-yes').onclick = () => { $('newver').classList.remove('on'); Android.download(); };
+$('nv-no').onclick = () => $('newver').classList.remove('on');
 applyCfg();
 $('again').onclick = () => race ? leavePool() : show('menu');
 $('splash').onclick = () => show(null);
@@ -1135,13 +1188,24 @@ $('join').onclick = () => { $('msg').textContent = 'Looking for the game...'; An
 window.onJoinFail = () => { $('msg').textContent = "No game found. Join the host's hotspot in WiFi settings first, then try again."; };
 // Online: type a friend's code instead of opening their link.
 $('codeRow').hidden = !(HOST && (ONLINE || window.Android));
+// Typing a code: shown in capitals, spaces and dashes dropped, and it goes on the last character.
+function codeInput(el, length, go) {
+  el.oninput = () => {
+    const clean = el.value.replace(/[^a-z0-9]/gi, '').slice(0, length);
+    // Rewriting only when something must go: rewriting every letter upsets some phone keyboards.
+    if (clean !== el.value) el.value = clean;
+    if (clean.length === length) { el.blur(); go(); }
+  };
+  el.onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+codeInput($('code'), 5, () => $('code-go').click());
 $('code-go').onclick = () => {
   const code = $('code').value.trim().toUpperCase();
   // On a web address the page is already online; in the app it has to be told.
-  if (code && code !== ROOM) location.search = (location.protocol === 'https:' ? '' : 'online=1&') + 'room=' + encodeURIComponent(code);
+  if (code && code !== ROOM) join(code);
 };
 $('own').hidden = !(ONLINE && !HOST);
-$('own').onclick = () => { location.search = location.protocol === 'https:' ? '' : Q.has('online') && !window.Android ? 'online=1' : 'host=1'; };
+$('own').onclick = () => go(location.protocol === 'https:' ? '' : Q.has('online') && !window.Android ? 'online=1' : 'host=1');
 $('inv-close').onclick = () => $('invite').classList.remove('on');
 
 // A friend's link opened in the browser of a phone that has the app: one tap moves over to it.
@@ -1149,6 +1213,91 @@ $('in-app').hidden = !(!window.Android && !HOST && ROOM && location.protocol ===
 $('in-app').onclick = () => {
   location.href = `intent://join?room=${encodeURIComponent(ROOM)}#Intent;scheme=floatie;package=com.gwt.floatie;S.browser_fallback_url=${encodeURIComponent(WEB + 'get.html')};end`;
 };
+
+// ---------- friends ----------
+function join(code) { go((location.protocol === 'https:' ? '' : 'online=1&') + 'room=' + encodeURIComponent(code)); }
+// App 1.5 hands a page change to the browser, but not a reload: change the address first, then reload.
+function go(query) { history.replaceState(null, '', location.pathname + (query && '?' + query)); location.reload(); }
+const invitedNow = new Set(); // friends already invited to this room
+// An invite waits until the race is over, then asks.
+function showInvite(v) {
+  if (!v || (race && race.live)) return $('invited').classList.remove('on');
+  $('inv-name').textContent = v.name + ' invites you';
+  $('inv-yes').onclick = () => FRIENDS.answer(v.uid).finally(() => join(v.room));
+  $('inv-no').onclick = () => { $('invited').classList.remove('on'); FRIENDS.answer(v.uid).catch(() => {}); };
+  $('invited').classList.add('on');
+}
+function drawFriends() {
+  const { code, friends, requests, live, offline } = FRIENDS.state();
+  const list = $('f-list');
+  $('f-code').textContent = code || '......';
+  list.textContent = '';
+  const row = (name, note, buttons, playing) => {
+    const el = Object.assign(document.createElement('div'), { className: 'friend' + (playing ? ' playing' : '') });
+    const label = document.createElement('span');
+    label.append(name, Object.assign(document.createElement('small'), { textContent: note }));
+    el.append(label, ...buttons);
+    list.append(el);
+  };
+  const button = (text, go, cls = '') => Object.assign(document.createElement('button'), { textContent: text, className: cls, onclick: () => Promise.resolve(go()).catch(() => { $('f-msg').textContent = 'No connection. Try again.'; }) });
+  for (const [uid, q] of Object.entries(requests)) if (!friends[uid]) row(q.name, 'wants to be friends', [button('Add', () => FRIENDS.accept(uid), 'go'), button('No', () => FRIENDS.ignore(uid))]);
+  const order = Object.entries(friends).sort(([a], [b]) => !!live[b]?.playing - !!live[a]?.playing);
+  for (const [uid, f] of order) {
+    const l = live[uid] || {};
+    const here = l.playing && l.room === ROOM;
+    const remove = button('Remove', () => {
+      if (remove.textContent === 'Remove') { remove.textContent = 'Sure?'; return; }
+      return FRIENDS.remove(uid);
+    });
+    const ask = button('Invite', () => FRIENDS.invite(uid).then(() => { invitedNow.add(uid); drawFriends(); }));
+    if (invitedNow.has(uid)) { ask.textContent = 'Invited'; ask.disabled = true; }
+    const buttons = [];
+    if (l.playing && !here) buttons.push(button('Join', () => join(l.room), 'go'));
+    if (l.mutual && !here && FRIENDS.room()) buttons.push(ask);
+    if (!(l.playing && !here)) buttons.push(remove);
+    row(f.name, here ? 'In your room' : l.playing ? 'Playing now' : l.mutual ? 'Not playing' : 'Waiting for them to add you', buttons, l.playing);
+  }
+  list.hidden = !list.children.length;
+  const playing = Object.values(live).filter(l => l.playing && l.room !== ROOM).length;
+  const asking = Object.keys(requests).filter(u => !friends[u]).length;
+  $('friends-btn').textContent = playing ? `Profile (${playing} playing)` : asking ? `Profile (${asking} new)` : 'Profile';
+  $('friends-btn').classList.toggle('on', playing + asking > 0);
+  if (offline) $('f-msg').textContent = 'No connection. Friends need the internet.';
+  else if ($('f-msg').textContent.startsWith('No connection')) $('f-msg').textContent = '';
+  const alerts = !!(window.Android && Android.alerts);
+  $('f-alerts').hidden = !alerts;
+  if (alerts) $('f-alert').textContent = Android.alertsOn() ? 'Alerts on' : 'Alerts off';
+}
+$('friends-btn').onclick = () => {
+  const mine = store.get('record', {});
+  $('face').src = thumb(skin, cfg.ring, skin === 'selfie' ? store.get('face', null) : null, looks.ride);
+  $('me-name').textContent = $('name').value.trim() || 'Player';
+  $('me-wins').textContent = Math.max(myWins, mine.wins || 0);
+  $('me-plays').textContent = Math.max(myPlays, mine.plays || 0);
+  for (const id of ['f-mine', 'f-row']) $(id).hidden = !SOCIAL;
+  $('friends').classList.add('on');
+  $('f-msg').textContent = SOCIAL ? '' : 'Friends are in the app or web game, not on a hotspot page.';
+  if (SOCIAL) { drawFriends(); FRIENDS.tick(); }
+};
+$('f-close').onclick = () => $('friends').classList.remove('on');
+if (SOCIAL) {
+  let told = '';
+  $('f-go').onclick = () => {
+    $('f-msg').textContent = 'Adding...';
+    FRIENDS.add($('f-add').value).then(m => { $('f-msg').textContent = m; $('f-add').value = ''; })
+      .catch(() => { $('f-msg').textContent = 'No connection. Try again.'; });
+  };
+  codeInput($('f-add'), 6, () => $('f-go').click());
+  $('f-alert').onclick = () => { Android.alerts(!Android.alertsOn()); setTimeout(drawFriends, 500); };
+  window.onAlerts = drawFriends;
+  // A room can be joined over the internet when we host on the app or the web, or are a guest in it.
+  FRIENDS.start({ invited: showInvite, room: () => HOST ? (ONLINE || window.Android ? ROOM : null) : ONLINE ? ROOM : null, changed: () => {
+    drawFriends();
+    // The first code arrives after we have already said hello.
+    const c = FRIENDS.state().code;
+    if (c && c !== told) { told = c; if (window.Android && Android.saveFriendCode) Android.saveFriendCode(c); if (answered) hello(); }
+  } });
+}
 
 // ---------- installing the web version as an app (needs https, so not on the hotspot) ----------
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('no offline copy', e));
@@ -1159,7 +1308,7 @@ $('pwa').onclick = () => { if (installer) installer.prompt(); installer = null; 
 
 // ---------- updates between races ----------
 // A newer game is picked up in the menu, between races, without closing it. Friends reload and rejoin.
-const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'worlds.js', 'chat.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
+const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'worlds.js', 'chat.js', 'friends.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
 const latestVersion = () => fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(Number);
 // The app downloads new files itself; a web page only has to load them again.
 const APP_FILES = !!(window.Android && Android.install) && location.hostname === '127.0.0.1';
@@ -1184,6 +1333,7 @@ function lookForUpdate() {
 setInterval(lookForUpdate, 120000);
 setInterval(() => {
   const idle = !race && !(HOST && H.race) && $('menu').classList.contains('on') && !$('settings').classList.contains('on') && !$('invite').classList.contains('on') && document.activeElement.tagName !== 'INPUT';
+  if (appNew && !asked && idle) { asked = true; $('newver').classList.add('on'); }
   if (!staged || !idle) return;
   staged = false;
   if (HOST) toAll({ t: 'reload' });

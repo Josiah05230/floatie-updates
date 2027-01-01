@@ -61,21 +61,36 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 #rnew{color:#fff;font-weight:700;text-shadow:0 1px 4px #000}
 #jump{position:fixed;right:18px;bottom:calc(28px + env(safe-area-inset-bottom));display:none;width:var(--hop,96px);height:var(--hop,96px);border-radius:50%;border:3px solid #fff;font-size:22px;color:#fff;text-shadow:0 2px 3px #000;background:linear-gradient(to top,rgba(76,195,138,.9) var(--full,100%),rgba(11,11,13,.5) var(--full,100%))}
 #pop{position:fixed;left:0;right:0;top:18%;text-align:center;font-size:38px;text-shadow:0 3px 0 #000;pointer-events:none}
-.looks{display:flex;gap:6px;overflow-x:auto;touch-action:pan-x;width:100%}
+.looks{display:flex;gap:6px;overflow-x:auto;touch-action:pan-x pan-y;width:100%}
 .look{flex:0 0 auto;min-width:84px;min-height:44px;padding:6px 10px;font-size:13px;text-shadow:0 1px 3px #000,0 0 3px #000}
 .look.sel{border:3px solid #D0262E}
 .look.ride{display:flex;flex-direction:column;align-items:center;min-width:76px;padding:4px}
 .look.ride img{width:56px;height:56px}
 .looks[hidden]{display:none}
+#friends{background:#0B0B0D;z-index:6;overflow-y:auto;touch-action:pan-y}
+#friends>*{flex-shrink:0}
+#f-code{font-size:32px;letter-spacing:6px;user-select:text;-webkit-user-select:text}
+#f-add{flex:2;min-width:0;text-transform:uppercase}
+#f-list[hidden],#f-alerts[hidden]{display:none}
+.friend{display:flex;align-items:center;gap:8px;min-height:52px}
+.friend span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.friend small{display:block;opacity:.6}
+.friend.playing small{color:#4CC38A;opacity:1}
+.friend button{min-height:44px;padding:8px 14px}
+.friend button.go{width:auto;font-size:16px}
+#friends-btn.on{color:#4CC38A}
 #chat{display:flex;flex-direction:column;gap:6px;width:100%}
 #chat[hidden],#chat-tray[hidden]{display:none}
 #chat-log{display:flex;flex-direction:column;gap:4px;max-height:132px;overflow-y:auto;touch-action:pan-y;text-align:left}
 #chat-log:empty{display:none}
 .msg{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
 .msg b{opacity:.7;font-size:13px}
-.msg .big{font-size:28px}
-.msg img{width:44px;height:44px}
-#chat img.face{border-radius:50%;object-fit:cover}
+#chat img.face,.float img.face{border-radius:50%;object-fit:cover}
+.float{position:fixed;bottom:12%;z-index:20;pointer-events:none;display:flex;flex-direction:column;align-items:center;animation:float 2.6s ease-out forwards}
+.float span{font-size:44px;line-height:1}
+.float img{width:52px;height:52px}
+.float small{font-size:11px;text-shadow:0 1px 3px #000}
+@keyframes float{0%{opacity:0;transform:translateY(20px) scale(.6)}12%{opacity:1;transform:translateY(0) scale(1.15)}75%{opacity:1}100%{opacity:0;transform:translateY(-55vh) scale(1)}}
 #chat-quick,#chat-tray{display:flex;gap:4px}
 #chat-tray{flex-wrap:wrap;max-height:150px;overflow-y:auto;touch-action:pan-y}
 #chat-quick button,#chat-tray button{flex:1 0 44px;min-width:44px;min-height:44px;padding:2px;font-size:22px}
@@ -93,7 +108,7 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 .qr{background:#fff;padding:10px;border-radius:16px;width:min(60vw,240px)}
 .qr svg{width:100%;height:auto;display:block;fill:initial}
 .small{color:#9AA0A8;font-size:14px;text-align:center}
-#selfie,#settings{background:rgba(11,11,13,.97);z-index:5;overflow-y:auto;touch-action:pan-y}
+#newver,#selfie,#settings{background:rgba(11,11,13,.97);z-index:5;overflow-y:auto;touch-action:pan-y}
 #settings>*{flex-shrink:0}
 #settings>button{width:100%;max-width:440px}
 #set-close{position:sticky;bottom:0;box-shadow:0 0 0 12px rgba(11,11,13,.9)}
@@ -101,7 +116,7 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 .set h2{font-size:18px}
 .set label{display:flex;justify-content:space-between;color:#9AA0A8;font-size:14px}
 .set output{color:#ECEEF1}
-input[type=range]{-webkit-appearance:none;appearance:none;background:none;border:0;padding:0;height:36px;touch-action:none}
+input[type=range]{-webkit-appearance:none;appearance:none;background:none;border:0;padding:0;height:36px;touch-action:pan-y;margin:0 22px}
 input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(to right,#4CC38A var(--at,50%),#33363C var(--at,50%))}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-11px;border-radius:15px;background:#fff;border:3px solid #4CC38A}
 .seg{display:flex;gap:6px}
@@ -123,6 +138,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 #levels[hidden]{display:none}
 #duck{position:fixed;left:18px;bottom:calc(28px + env(safe-area-inset-bottom));display:none;width:var(--hop,96px);height:var(--hop,96px);border-radius:50%;border:3px solid #fff;font-size:22px;color:#fff;text-shadow:0 2px 3px #000;background:rgba(255,61,154,.85)}
 #jump.left~#duck{left:auto;right:18px}
+#menu,#settings,#friends{padding-left:28px;padding-right:28px}
+#face{width:96px;height:96px;object-fit:contain;align-self:center}
+.stats{display:flex;justify-content:space-around;text-align:center;margin-top:8px}
+.stats b{display:block;font-size:24px}
+#invited{background:rgba(11,11,13,.94);z-index:8;justify-content:center}
+#f-list .friend button{padding-left:12px;padding-right:12px}
+#who{background:rgba(11,11,13,.9);z-index:7;justify-content:center}
+#who img{width:120px;height:120px;object-fit:contain}
+#who button{width:100%;max-width:300px}
+#who button[hidden]{display:none}
+.codein{text-transform:uppercase;letter-spacing:.2em}
+.codein::placeholder{text-transform:none;letter-spacing:normal}
 #msg{color:#E0AC3A;text-align:center;min-height:20px}
 </style>
 </head>
@@ -138,13 +165,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="panel"><div class="looks" id="worlds"></div><div class="looks" id="slides" style="margin-top:6px"></div><div class="looks" id="skys" style="margin-top:6px"></div></div>
   <div class="panel" id="lobby"><div id="players"></div></div>
   <div id="msg">Connecting...</div>
-  <div class="row"><button id="gear">Settings</button></div>
+  <div class="row"><button id="friends-btn">Profile</button><button id="gear">Settings</button></div>
   <div class="row" id="hostRow" hidden>
     <button id="invite-btn">Invite</button>
     <button id="join" hidden>Join a game</button>
     <button id="bots">Bots on</button>
   </div>
-  <div class="row" id="codeRow" hidden><input id="code" maxlength="5" placeholder="Room code" autocapitalize="characters" autocomplete="off"><button id="code-go">Join friend</button></div>
+  <div class="row" id="codeRow" hidden><input id="code" placeholder="Room code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" class="codein"><button id="code-go">Join friend</button></div>
   <div class="row"><button id="own" hidden>Back to my own game</button></div>
   <button class="go" id="in-app" hidden>Open in the app</button>
   <button id="pwa" hidden>Install app</button>
@@ -216,17 +243,52 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <button class="go" id="set-close">Done</button>
 </div>
 
+<div class="screen" id="newver">
+  <h1>New version</h1>
+  <button class="go" id="nv-yes" style="max-width:300px">Update</button>
+  <button id="nv-no">Later</button>
+</div>
 <div class="screen" id="selfie">
   <h1>Selfie</h1>
   <div id="cam-box"><video id="cam-video" playsinline muted></video></div>
   <img id="cam-shot" alt="Your face" hidden>
   <div class="small" id="cam-msg"></div>
   <input type="file" id="cam-file" accept="image/*" capture="user" hidden>
+  <input type="file" id="cam-any" accept="image/*" hidden>
   <button class="go" id="cam-take" style="max-width:300px">Take</button>
   <button class="go" id="cam-open" style="max-width:300px" hidden>Open camera</button>
   <button class="go" id="cam-use" style="max-width:300px" hidden>Use it</button>
+  <button id="cam-flip" hidden>Flip camera</button>
+  <button id="cam-pick">Choose a photo</button>
   <button id="cam-retake" hidden>Retake</button>
   <button id="cam-cancel">Cancel</button>
+</div>
+
+<div class="screen" id="friends">
+  <h1>Profile</h1>
+  <div class="panel" style="text-align:center"><img id="face" alt=""><div id="me-name"></div>
+    <div class="stats"><div><b id="me-wins">0</b><span class="small">wins</span></div><div><b id="me-plays">0</b><span class="small">races</span></div></div></div>
+  <div class="panel" style="text-align:center" id="f-mine"><div class="small">Your friend code</div><div id="f-code">......</div></div>
+  <div class="row" id="f-row"><input id="f-add" placeholder="Friend's code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" class="codein"><button id="f-go">Add</button></div>
+  <div class="small" id="f-msg"></div>
+  <div class="panel" id="f-list" hidden></div>
+  <div class="row" id="f-alerts" hidden><button id="f-alert">Alerts off</button></div>
+  <button class="go" id="f-close">Done</button>
+</div>
+
+<div class="screen" id="invited">
+  <h1 id="inv-name"></h1>
+  <button class="go" id="inv-yes" style="max-width:300px">Join</button>
+  <button id="inv-no">No thanks</button>
+</div>
+
+<div class="screen" id="who">
+  <img id="who-face" alt="">
+  <h1 id="who-name"></h1>
+  <div class="small" id="who-msg"></div>
+  <button class="go" id="who-add">Add friend</button>
+  <button id="who-kick">Remove from room</button>
+  <button id="who-close">Done</button>
 </div>
 
 <div class="screen" id="invite">
@@ -247,6 +309,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <script src="net.js"></script>
 <script src="selfie.js"></script>
 <script src="chat.js"></script>
+<script src="friends.js"></script>
 <script src="game.js"></script>
 <script src="arcade.js"></script>
 <script src="pool.js"></script>

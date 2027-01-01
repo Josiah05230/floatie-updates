@@ -263,8 +263,12 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
 
   // Tube ribs, boost rings, buoys, ramps.
   many(new THREE.TorusGeometry(HALF + .05, .22, 8, 40), shiny({ color: accent }), hoops, (d, s) => { d.position.copy(surface(s, Math.PI, HALF)); d.lookAt(d.position.clone().add(forward(s))); });
-  many(new THREE.TorusGeometry(1.25, .22, 12, 32), nearFade(new THREE.MeshBasicMaterial({ color: 0xffe95c })), boosts, facing(1.3));
-  many(new THREE.TorusGeometry(1.25, .55, 8, 32), nearFade(new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: .3, depthWrite: false })), boosts, facing(1.3));
+  const rings = [
+  many(new THREE.TorusGeometry(1.25, .22, 12, 32), nearFade(new THREE.MeshBasicMaterial({ color: 0xffe95c })), boosts, facing(1.3)),
+  many(new THREE.TorusGeometry(1.25, .55, 8, 32), nearFade(new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: .3, depthWrite: false })), boosts, facing(1.3))];
+  const gone = new THREE.Matrix4().makeScale(0, 0, 0);
+  // A hoop someone has swum through is gone for everybody.
+  group.userData.takeRing = i => rings.forEach(m => { if (m) { m.setMatrixAt(i, gone); m.instanceMatrix.needsUpdate = true; } });
   many(new THREE.SphereGeometry(.8, 20, 14), shiny({ color: 0xff4040 }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, .7)));
   many(new THREE.TorusGeometry(.8, .24, 10, 24), shiny(), buoys, (d, b) => { d.position.copy(surface(b.s, b.a, .7)); d.rotation.x = Math.PI / 2; });
   many(new THREE.ConeGeometry(.25, .7, 10), shiny({ color: 0xffd23f }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, 1.7)));

@@ -1,4 +1,4 @@
-// Between games: typed messages and one-tap reactions (emoji, your racers, selfies).
+// Between games: typed messages in the chat, and one-tap reactions (emoji, your racers, selfies) that float up.
 'use strict';
 
 const CHAT = (() => {
@@ -35,12 +35,21 @@ const CHAT = (() => {
     for (const f of [mine, ...store.get('seen', [])]) if (isFace(f)) pic(f, { face: f }, true);
     for (const r of RACERS.list) if (r.id !== 'selfie' && RACERS.earned(r, myWins, myPlays)) pic(thumb(r.id), { racer: r.id });
   }
+  // A reaction is not a message: it drifts up the screen and is gone.
+  function float(m) {
+    const box = el('div', { className: 'float' });
+    if (isFace(m.face)) { remember(m.face); box.append(el('img', { src: m.face, alt: '', className: 'face' })); }
+    else if (m.racer && RACERS.byId[m.racer]) box.append(el('img', { src: thumb(m.racer), alt: RACERS.byId[m.racer].name }));
+    else box.append(el('span', { textContent: m.emoji }));
+    box.append(el('small', { textContent: m.name }));
+    box.style.left = 8 + Math.random() * 70 + '%';
+    box.onanimationend = () => box.remove();
+    if (document.querySelector('#menu.on, #results.on')) document.body.append(box);
+  }
   function add(m) {
+    if (m.emoji || m.face || m.racer) return float(m);
     const row = el('div', { className: 'msg' });
-    row.append(el('b', { textContent: m.name }));
-    if (isFace(m.face)) { remember(m.face); row.append(el('img', { src: m.face, alt: '', className: 'face' })); }
-    else if (m.racer && RACERS.byId[m.racer]) row.append(el('img', { src: thumb(m.racer), alt: RACERS.byId[m.racer].name }));
-    else row.append(el('span', { className: m.emoji ? 'big' : '', textContent: m.emoji || String(m.text || '') }));
+    row.append(el('b', { textContent: m.name }), el('span', { textContent: String(m.text || '') }));
     log.append(row);
     while (log.children.length > 30) log.firstChild.remove();
     log.scrollTop = log.scrollHeight;
@@ -55,7 +64,7 @@ const CHAT = (() => {
     if (!out) return null;
     last.set(id, now);
     const msg = { t: 'chat', name: player.name, ...out };
-    kept.push(msg);
+    if (out.text) kept.push(msg);
     if (kept.length > 12) kept.shift();
     return msg;
   }

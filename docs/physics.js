@@ -60,7 +60,7 @@ function step(T, car, input, dt, others, skill = 1) {
   car.stun = Math.max(0, car.stun - dt);
   car.shield = Math.max(0, (car.shield || 0) - dt);
   car.soap = Math.max(0, (car.soap || 0) - dt);
-  car.event = null;
+  car.event = car.took = null;
   if (car.air) {
     car.air.owed = (car.air.owed || 0) + dt;
     while (car.air && car.air.owed > AIR_DT - 1e-9) {
@@ -120,12 +120,12 @@ function step(T, car, input, dt, others, skill = 1) {
   }
   T.ramps.forEach(s => { if (!car.air && was <= s && car.s > s && Math.abs(car.a) < .65) { car.event = 'hop'; launch(T, car, 14); } });
   T.boosts.forEach((b, i) => {
-    if (!car.hit.has(i) && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .42) {
-      car.hit.add(i); car.boost = 1.5; car.cool = 0; car.event = 'boost';
+    if (!car.hit.has(i) && !T.taken.has(i) && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .42) {
+      car.hit.add(i); T.taken.add(i); car.took = i; car.boost = 1.5; car.cool = 0; car.event = 'boost';
     }
   });
   T.items.forEach((b, i) => {
-    if (!car.hit.has('i' + i) && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .42) { car.hit.add('i' + i); car.event = 'item'; }
+    if (!car.hit.has('i' + i) && !T.taken.has('i' + i) && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .42) { car.hit.add('i' + i); T.taken.add('i' + i); car.took = 'i' + i; car.event = 'item'; }
   });
   T.buoys.forEach(b => {
     if (!car.shield && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .27) {
@@ -156,7 +156,7 @@ function botDrive(T, car, bot, dt, others = []) {
     return input;
   }
   if (bot.t <= 0) {
-    const ring = T.boosts.find(b => b.s > car.s + 4 && b.s < car.s + 35);
+    const ring = T.boosts.find((b, i) => !T.taken.has(i) && b.s > car.s + 4 && b.s < car.s + 35);
     bot.aim = ring && Math.random() < bot.skill - .25 ? ring.a : (Math.random() - .5) * 1.1;
     bot.t = .4 + Math.random();
     // Floaties like to barge: often head for whoever is alongside.

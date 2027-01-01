@@ -12,7 +12,7 @@ const SELFIE = (() => {
   }
 
   const el = id => document.getElementById(id);
-  let stream = null, made = null, done = null, turn = 0;
+  let stream = null, made = null, done = null, turn = 0, facing = 'user';
   function stop() {
     turn++;
     if (stream) for (const t of stream.getTracks()) t.stop();
@@ -24,8 +24,10 @@ const SELFIE = (() => {
     el('cam-shot').hidden = s !== 'shot';
     el('cam-take').hidden = s !== 'live';
     el('cam-use').hidden = el('cam-retake').hidden = s !== 'shot';
-    el('cam-open').hidden = s !== 'file';
-    el('cam-open').textContent = window.Android ? 'Choose a photo' : 'Open camera';
+    el('cam-flip').hidden = s !== 'live';
+    // The app's picker only offers saved pictures; a browser can also open the camera app.
+    el('cam-open').hidden = s !== 'file' || !!window.Android;
+    el('cam-pick').hidden = s === 'shot' || s === 'none';
   }
   function close() { stop(); el('selfie').classList.remove('on'); }
   async function live() {
@@ -35,10 +37,11 @@ const SELFIE = (() => {
     el('cam-msg').textContent = '';
     state('live');
     try {
-      const got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
       if (mine !== turn) { for (const t of got.getTracks()) t.stop(); return; }
       stream = got;
       el('cam-video').srcObject = got;
+      el('cam-video').style.transform = `scale(${facing === 'user' ? -1.25 : 1.25},1.25)`;
       await el('cam-video').play();
     } catch (e) {
       if (mine !== turn) return;
@@ -54,12 +57,14 @@ const SELFIE = (() => {
     stop();
     state('shot');
   }
-  el('cam-take').onclick = () => { const v = el('cam-video'); if (v.videoWidth) preview(square(v, v.videoWidth, v.videoHeight, .8, true)); };
+  el('cam-take').onclick = () => { const v = el('cam-video'); if (v.videoWidth) preview(square(v, v.videoWidth, v.videoHeight, .8, facing === 'user')); };
   el('cam-retake').onclick = live;
   el('cam-cancel').onclick = close;
   el('cam-use').onclick = () => { const url = made; close(); done(url); };
+  el('cam-flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; live(); };
   el('cam-open').onclick = () => el('cam-file').click();
-  el('cam-file').onchange = e => {
+  el('cam-pick').onclick = () => el('cam-any').click();
+  el('cam-file').onchange = el('cam-any').onchange = e => {
     const file = e.target.files[0];
     if (!file) return;
     const img = new Image();

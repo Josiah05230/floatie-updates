@@ -153,5 +153,5 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
   }
 
   const mesh = (time, theme, sky, world) => buildScene({ N, pts, length, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky, world);
-  return { length, minY, pieces: plan.names, boosts, buoys, items, ramps, at, surface, landing, mesh };
+  return { length, minY, taken: new Set(), pieces: plan.names, boosts, buoys, items, ramps, at, surface, landing, mesh };
 }
