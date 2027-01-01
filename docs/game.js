@@ -115,7 +115,7 @@ const send = m => { for (const s of [ws, net]) if (s && s.readyState === 1) s.se
 let hostClock = { ahead: 0, rtt: 1e9 };
 const hostNow = () => performance.now() + (HOST ? 0 : hostClock.ahead);
 // The clock is read all the time, not just mid-race, so it is ready before the start.
-setInterval(() => { if (!HOST && answered) send({ t: 'ping', c: performance.now() }); }, 2000);
+setInterval(() => { if (!HOST && answered && !document.hidden) send({ t: 'ping', c: performance.now() }); }, 2000);
 const toHost = m => HOST ? hostGot('host', m) : send(m);
 const toAll = m => { if (HOST) { send({ to: null, m }); clientGot(m); } };
 const toOne = (id, m) => id === 'host' ? clientGot(m) : send({ to: id, m });
