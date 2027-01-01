@@ -1,6 +1,6 @@
 // How a floatie moves. Used for your own racer and, on the host, for the bots.
 'use strict';
-const GRAV = 24, AIR_GRAV = 18, HOP_EVERY = 4, STEER = 22;   // floatier in the air than on the slide, so shortcuts are reachable
+const GRAV = 24, AIR_GRAV = 18, HOP_EVERY = 4, STEER = 22, AIR_TURN = 1.7;   // floatier in the air than on the slide, so shortcuts are reachable
 
 function launch(T, car, kick) {
   const F = T.at(car.s), a = car.a, p = T.surface(car.s, a, .3);
@@ -14,7 +14,10 @@ function launch(T, car, kick) {
 // One slice of flight. Returns 'fly', 'splash' or the spot landed on.
 function airStep(T, air, input, dt) {
   const v = air.vel, flat = Math.hypot(v.x, v.z) || 1;
-  // Steering in the air pushes and settles exactly like steering on the slide.
+  // Steering in the air swings your whole flight round, and slides you sideways as on the slide.
+  const w = input.steer * AIR_TURN * (input.turn || 1) * dt, x = v.x;
+  v.x = x * Math.cos(w) - v.z * Math.sin(w);
+  v.z = x * Math.sin(w) + v.z * Math.cos(w);
   air.lat = ((air.lat || 0) + input.steer * STEER * HALF * dt) * Math.pow(.12, dt);
   air.p.x += -v.z / flat * air.lat * dt;
   air.p.z += v.x / flat * air.lat * dt;
@@ -24,8 +27,17 @@ function airStep(T, air, input, dt) {
   v.x *= drag; v.z *= drag;
   air.p.addScaledVector(v, dt);
   air.t += dt;
-  if (air.t > .25 && v.y < 0) { const hit = T.landing(air.p); if (hit) return hit; }
+  if (air.t > .25 && v.y < 0) {
+    const hit = T.landing(air.p) || inPool(T, air.p);
+    if (hit) return hit;
+  }
   return air.t > 6 || air.p.y < T.minY - 12 ? 'splash' : 'fly';
+}
+
+// Dropping straight into the splash pool past the finish counts too. Same spot as scenery.js builds it.
+function inPool(T, p) {
+  const end = T.at(T.length), q = end.p.clone().addScaledVector(end.fwd, 27);
+  return p.y <= q.y - 1.4 && Math.hypot(p.x - q.x, p.z - q.z) < 25 ? { s: T.length, a: 0, pool: true } : null;
 }
 
 // Where you would come down if you carried on like this.

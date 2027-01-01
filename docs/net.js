@@ -20,7 +20,12 @@ function onlineSocket(host, code) {
   const watch = (c, gone) => {
     c.on('close', gone);
     c.on('error', gone);
-    c.on('iceStateChanged', s => { if (s === 'failed' || s === 'closed' || s === 'disconnected') gone(); });
+    let lost = 0;                   // 'disconnected' is often a blip that mends itself
+    c.on('iceStateChanged', s => {
+      clearTimeout(lost);
+      if (s === 'failed' || s === 'closed') gone();
+      else if (s === 'disconnected') lost = setTimeout(gone, 10000);
+    });
   };
 
   if (host) {

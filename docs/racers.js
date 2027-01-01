@@ -60,13 +60,27 @@ const RACERS = (() => {
     teacat(g) { add(g, 'cyl', 0x7fd4e8, [0, .55, 0], [.6, .65, .6]); add(g, 'ring', 0x7fd4e8, [.68, .58, 0], [.2, .2, .35]); add(g, 'ball', 0x8d8f99, [0, 1.2, 0], .45); [-1, 1].forEach(s => add(g, 'cone', 0x8d8f99, [s * .27, 1.66, 0], [.16, .32, .14], [0, 0, -s * .25])); eyes(g, 1.28, -.4, .17, .11); add(g, 'ball', 0xff8fa8, [0, 1.12, -.45], .06); },
     pickle(g) { add(g, 'ball', 0x6f9a2f, [0, 1.05, 0], [.4, .85, .4]); [[.25, 1.5], [-.3, .9], [.28, .7], [-.15, 1.7]].forEach(p => add(g, 'ball', 0x8fba45, [p[0], p[1], -.25], .08)); eyes(g, 1.35, -.38, .15, .11); add(g, 'cyl', 0x222222, [0, 1.9, 0], [.25, .3, .25]); add(g, 'cyl', 0x222222, [0, 1.76, 0], [.42, .05, .42]); },
     cloud(g) { [[0, 1, 0, .5], [.42, .85, 0, .36], [-.42, .85, 0, .36], [.2, 1.35, 0, .34], [-.22, 1.3, 0, .36]].forEach(p => add(g, 'ball', 0xeaf6ff, [p[0], p[1], p[2]], p[3])); eyes(g, 1.1, -.47, .17); [0xff5c5c, 0xffd23f, 0x4cc38a].forEach((c, i) => add(g, 'ring', c, [0, .8, .25], [.85 - i * .11, .85 - i * .11, .2])); },
+    // Earned just by playing.
+    crab(g) { add(g, 'ball', 0xef4b34, [0, .9, 0], [.6, .45, .45]); [-1, 1].forEach(s => { add(g, 'cyl', 0xef4b34, [s * .18, 1.4, -.1], [.05, .35, .05]); add(g, 'ball', 0xef4b34, [s * .75, 1.15, -.1], [.24, .28, .16]); add(g, 'cone', 0xff7b63, [s * .75, 1.48, -.1], [.09, .25, .09], [0, 0, -s * .3]); }); eyes(g, 1.6, -.12, .18, .11); add(g, 'box', 0x7a1d12, [0, .92, -.45], [.22, .035, .03]); },
+    cactus(g) { add(g, 'ball', 0x3f9e55, [0, 1.05, 0], [.38, .8, .38]); [-1, 1].forEach(s => { add(g, 'ball', 0x3f9e55, [s * .48, 1.0, 0], [.22, .12, .14]); add(g, 'ball', 0x3f9e55, [s * .62, 1.22, 0], [.13, .3, .13]); }); add(g, 'ball', 0xff77a8, [0, 1.88, 0], [.17, .11, .17]); eyes(g, 1.32, -.35, .14); },
+    burger(g) { add(g, 'ball', 0xd9953f, [0, .68, 0], [.6, .24, .6]); add(g, 'cyl', 0x6b3a1c, [0, .9, 0], [.62, .18, .62]); add(g, 'box', 0xffd23f, [0, 1.0, 0], [.92, .05, .92]); add(g, 'cyl', 0x5fc24a, [0, 1.07, 0], [.66, .07, .66]); add(g, 'ball', 0xe8a750, [0, 1.35, 0], [.6, .36, .6]); eyes(g, 1.42, -.57, .19); },
+    robot(g) { add(g, 'box', 0x9fb2c4, [0, .65, 0], [.75, .6, .55]); add(g, 'box', 0xc7d6e3, [0, 1.3, 0], [.85, .62, .6]); add(g, 'cyl', 0x5d6b7a, [0, 1.75, 0], [.04, .3, .04]); add(g, 'ball', 0xff3b30, [0, 1.93, 0], .11); [-1, 1].forEach(s => add(g, 'cyl', 0x5d6b7a, [s * .47, 1.3, 0], [.12, .1, .12], [0, 0, 1.57])); eyes(g, 1.38, -.32, .2, .11); add(g, 'box', 0x2b3440, [0, 1.12, -.31], [.4, .08, .03]); },
+    // Secret ones, for a lot of wins.
+    goldie(g) { critter(g, 0xffbf1f); add(g, 'cone', 0xff7b1c, [0, 1.12, -.52], [.18, .32, .1], [-1.57, 0, 0]); eyes(g, 1.35, -.38, .16); add(g, 'cyl', 0xffe36b, [0, 1.68, 0], [.25, .16, .25]); for (let i = 0; i < 5; i++) { const a = i * Math.PI * .4; add(g, 'cone', 0xffe36b, [Math.cos(a) * .2, 1.86, Math.sin(a) * .2], [.07, .22, .07]); add(g, 'ball', 0xff3b6b, [Math.cos(a) * .24, 1.68, Math.sin(a) * .24], .045); } },
+    axolotl(g) { critter(g, 0xffa8c5); [-1, 1].forEach(s => [0, 1, 2].forEach(i => { add(g, 'ball', 0xe8487f, [s * (.48 + (i === 1 ? .08 : 0)), 1.5 - i * .25, 0], [.24, .065, .065], [0, 0, s * (.6 - i * .6)]); add(g, 'ball', 0xff77a8, [s * (.68 + (i === 1 ? .08 : 0)), 1.64 - i * .39, 0], .09); })); eyes(g, 1.3, -.4, .2, .08); add(g, 'box', 0x8a2b4e, [0, 1.08, -.46], [.22, .035, .03]); },
+    dragon(g) { critter(g, 0x1fa88a); add(g, 'ball', 0xffe9a8, [0, .55, -.14], [.32, .4, .3]); [-1, 1].forEach(s => { add(g, 'cone', 0xffe9a8, [s * .2, 1.7, .05], [.09, .4, .09], [.3, 0, -s * .25]); add(g, 'cone', 0x7b4fd6, [s * .72, 1.05, .25], [.4, .8, .06], [0, 0, -s * 1.1]); add(g, 'ball', 0x14161c, [s * .09, 1.15, -.49], .035); }); [0, 1, 2].forEach(i => add(g, 'cone', 0x7b4fd6, [0, 1.62 - i * .3, .28 + i * .1], [.08, .2, .08], [.9, 0, 0])); eyes(g, 1.33, -.4, .17); },
+    whale(g) { add(g, 'ball', 0x3f7be0, [0, 1, .05], [.68, .55, .62]); add(g, 'ball', 0xdcecff, [0, .82, -.14], [.55, .34, .52]); [-1, 1].forEach(s => add(g, 'ball', 0x3f7be0, [s * .26, 1.4, .68], [.3, .08, .16], [0, s * .5, s * .35])); eyes(g, 1.18, -.54, .27, .1); [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x0a84ff, 0x5e5ce6].forEach((c, i) => add(g, 'ring', c, [0, 1.4, .15], [.54 - i * .056, .54 - i * .056, .18])); },
   };
   const list = [
     ['duck', 'Quackers', 0, 0xff5c8a], ['frog', 'Ribbit', 0, 0xffb13d], ['penguin', 'Waddles', 0, 0x4cc3e0],
     ['pig', 'Truffle', 1, 0x9b6bff], ['corgi', 'Biscuit', 2, 0x4cc38a], ['toast', 'Toasty', 3, 0xff5c5c],
     ['banana', 'Cool Nana', 5, 0x4c8be0], ['octopus', 'Inky', 7, 0xffd23f], ['unicorn', 'Sparkle', 10, 0xff8fd0],
     ['teacat', 'Teacup Cat', 12, 0xff7b1c], ['pickle', 'Sir Pickle', 15, 0xd0262e], ['cloud', 'Puff', 20, 0x7fd4e8],
-  ].map(([id, name, wins, ring]) => ({ id, name, wins, ring }));
+    ['crab', 'Pinchy', 0, 0xffd60a, false, 1], ['cactus', 'Spike', 0, 0xff2d92, false, 5],
+    ['burger', 'Patty', 0, 0x34c759, false, 15], ['robot', 'Bolts', 0, 0xff9500, false, 30],
+    ['goldie', 'King Goldie', 50, 0xffbf1f, true], ['axolotl', 'Axel', 100, 0x00c7be, true],
+    ['dragon', 'Sir Dragon', 200, 0x7b4fd6, true], ['whale', 'Rainbow Whale', 500, 0xff2d92, true],
+  ].map(([id, name, wins, ring, secret, plays]) => ({ id, name, wins, ring, secret, plays }));
   const byId = Object.fromEntries(list.map(r => [r.id, r]));
   function make(id, colour) {
     const r = byId[id] || list[0];
@@ -80,5 +94,7 @@ const RACERS = (() => {
   }
   // Ring colours a player can pick instead of the racer's own.
   const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
-  return { list, byId, make, colours };
+  // Some racers want wins, some just want you to have played.
+  const earned = (r, wins, plays) => r.plays ? plays >= r.plays : wins >= r.wins;
+  return { list, byId, make, colours, earned };
 })();
