@@ -223,6 +223,7 @@ const SOUND = (() => {
       if (e === 'bump') tone(140, 50, .2, 'sawtooth', .12);
       if (e === 'splash') tone(500, 60, .6, 'sawtooth', .12);
       if (e === 'snipe') [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, f, .2, 'triangle'), i * 80));
+      if (e === 'coin') tone(1320, 1760, .09, 'square', .05);
       if (e === 'item') [660, 990].forEach((f, i) => setTimeout(() => tone(f, f, .12, 'triangle'), i * 70));
       if (e === 'count') tone(440, 440, .15, 'square', .08);
       if (e === 'go') tone(880, 880, .4, 'square', .1);

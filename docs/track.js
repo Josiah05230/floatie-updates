@@ -136,6 +136,13 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
     return F.p.addScaledVector(F.right, Math.sin(a) * r).addScaledVector(F.up, HALF - Math.cos(a) * r);
   }
 
+  // Coins in short lines to swerve for, clear of the ramps.
+  const coins = [];
+  for (let s = 70; s < length - 60; s += 55 + rand() * 45) {
+    const a = (rand() - .5) * 1.3, drift = (rand() - .5) * .16;
+    for (let k = 0; k < 5; k++) if (!ramps.some(r => s + k * 4 > r - 16 && s + k * 4 < r + 45)) coins.push({ s: s + k * 4, a: a + drift * k });
+  }
+
   // How far the ramp has lifted you off the slide floor at this point.
   function kick(s) {
     for (const r of ramps) if (s <= r && s > r - KICK_LONG) return KICK_HIGH * (1 - (r - s) / KICK_LONG) ** 2;
@@ -164,6 +171,6 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
     return best;
   }
 
-  const mesh = (time, theme, sky, world) => buildScene({ N, pts, length, kick, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky, world);
-  return { length, minY, taken: new Set(), pieces: plan.names, boosts, buoys, items, ramps, kick, at, surface, landing, mesh };
+  const mesh = (time, theme, sky, world) => buildScene({ N, pts, length, coins, kick, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky, world);
+  return { length, minY, taken: new Set(), pieces: plan.names, boosts, buoys, items, ramps, coins, kick, at, surface, landing, mesh };
 }

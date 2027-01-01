@@ -145,7 +145,8 @@ const FRIENDS = (() => {
       saved = await db('GET', 'saves/' + account.uid);   // another phone may be ahead
     }
     const mine = store.get('record', {});
-    const record = { wins: Math.max(mine.wins || 0, saved?.record?.wins || 0), plays: Math.max(mine.plays || 0, saved?.record?.plays || 0) };
+    const record = { owned: [...new Set([...(mine.owned || []), ...(saved?.record?.owned || [])])] };
+    for (const k of ['wins', 'plays', 'got', 'spent']) record[k] = Math.max(mine[k] || 0, saved?.record?.[k] || 0);
     store.set('record', record);
     const next = { record, code: account.code, name: myName(), skin: store.get('skin', 'duck'), ...Object.fromEntries(LOOKS.map(k => [k, store.get(k, null)])) };
     await db('PUT', 'saves/' + account.uid, next);

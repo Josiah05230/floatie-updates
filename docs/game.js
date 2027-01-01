@@ -19,6 +19,14 @@ const store = {
   set: (k, v) => { try { localStorage.setItem('ff.' + k, JSON.stringify(v)); } catch {} },
 };
 
+// Coins are kept as two totals that only go up, so two phones can be merged by taking the larger.
+const record = () => store.get('record', {});
+const purse = () => (record().got || 0) - (record().spent || 0);
+const owns = key => !!record().owned?.includes(key);
+const earnCoins = n => store.set('record', { ...record(), got: (record().got || 0) + n });
+const price = x => x.plays ? 40 + x.plays * 20 : Math.min(2000, 80 + x.wins * 40);
+const has = (kind, x) => RACERS.earned(x, myWins, myPlays) || owns(kind + ':' + x.id);
+
 // A short diary on each phone, sent to the game's database so a problem someone had can be looked up.
 function LOG(text) {
   store.set('log', [...store.get('log', []), new Date().toISOString().slice(5, 19) + ' ' + text].slice(-150));
@@ -223,9 +231,10 @@ function hostGot(id, m) {
       if (n > (all[k] || 0)) { all[k] = n; store.set(book, all); }
     }
     const w = winsOf(k);
-    const ok = RACERS.byId[m.skin] && RACERS.earned(RACERS.byId[m.skin], w, playsOf(k));
+    const bought = key => Array.isArray(m.owned) && m.owned.includes(key);
+    const ok = RACERS.byId[m.skin] && (RACERS.earned(RACERS.byId[m.skin], w, playsOf(k)) || bought('skin:' + m.skin));
     if (!H.players.has(id)) toOne(id, { t: 'chatlog', list: CHAT.history() });
-    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '' });
+    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && (RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) || bought('ride:' + m.ride)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '' });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
     rejoin(id, k);
     return sendLobby();
@@ -444,7 +453,7 @@ function clientGot(m) {
   if (m.t === 'you') {
     answered = true; myConn = m.id; if (!race) myId = m.id; myWins = m.wins; myPlays = m.plays || 0;
     const r = store.get('record', {});
-    store.set('record', { wins: Math.max(myWins, r.wins || 0), plays: Math.max(myPlays, r.plays || 0) });
+    store.set('record', { ...r, wins: Math.max(myWins, r.wins || 0), plays: Math.max(myPlays, r.plays || 0) });
     drawGrid(); drawLooks();
   }
   if (m.t === 'who') hello();
@@ -654,7 +663,8 @@ function startRace(m) {
   const sky = pickLook(SKIES, looks.sky, lookScore()), track = makeTrack(m.seed, m.len, m.kind), world = myWorld(), group = track.mesh(clock, pickLook(SLIDES, looks.slide, lookScore()), sky, world);
   skyDome.set(sky);
   scene.add(group);
-  race = { wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0 };
+  race = { wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0, coins: new Set() };
+  $('got').textContent = '';
   for (const e of m.ents) {
     const car = newCar(e);
     race.cars.set(e.id, car);
@@ -840,7 +850,14 @@ function raceTick(now, dt) {
   const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive, turn: TURN * cfg.air / 100 };
   if (me && me.gone && !race.out) { race.out = true; pop('Out!', '#ff8a8a'); SOUND.play('splash'); }
   if (me && left <= 0 && !race.done && !race.out) {
+    const was = me.s;
     step(T, me, input, dt, race.cars.values());
+    if (!me.air && me.s - was < 12) T.coins?.forEach((c, i) => {
+      if (was <= c.s && me.s > c.s && Math.abs(me.a - c.a) < .3 && !race.coins.has(i)) {
+        race.coins.add(i); earnCoins(1); race.group.userData.takeCoin(i); SOUND.play('coin');
+        $('got').textContent = race.coins.size;
+      }
+    });
     if (me.took !== null) { gotTaken(me.took); toHost({ t: 'take', k: me.took }); }
     race.jump = false;
     if (!me.air) race.dive = false;
@@ -1017,10 +1034,13 @@ function showResults(order) {
   show('results');
   // Wins arrive right after the results.
   const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays)), ...[...SLIDES, ...SKIES, ...WORLDS].filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];
-  const before = unlocked();
+  const before = unlocked(), place = order.findIndex(o => o.id === myId);
+  const bonus = place < 0 || race.paid ? 0 : [50, 35, 25][place] || 15;
+  if (bonus) { race.paid = true; earnCoins(bonus); }
+  const total = bonus + (race.coins?.size || 0);
   setTimeout(() => {
     const got = unlocked().filter(r => !before.includes(r));
-    $('rnew').textContent = got.length ? 'Unlocked: ' + got.map(r => r.name).join(', ') : '';
+    $('rnew').replaceChildren(...(total ? [coinText('+' + total), ' '] : []), got.length ? 'Unlocked: ' + got.map(r => r.name).join(', ') : '');
   }, 400);
 }
 // Shows one page of a box's children, with arrows under it when there are more.
@@ -1035,11 +1055,27 @@ function paged(box, per) {
   const arrow = (text, by) => Object.assign(document.createElement('button'), { textContent: text, disabled: page + by < 0 || page + by >= pages, onclick: () => { box.page = page + by; paged(box, per); } });
   nav.append(arrow('‹', -1), `${page + 1} / ${pages}`, arrow('›', 1));
 }
+// The line under the pickers: your coins, or the price of the locked thing you just tapped.
+const coinText = n => Object.assign(document.createElement('span'), { className: 'coins', textContent: n });
+function say(...parts) { $('o-msg').replaceChildren(...(parts.length ? parts : [coinText(purse())])); }
+function offer(kind, x, how, redraw) {
+  const cost = price(x), buy = Object.assign(document.createElement('button'), { className: 'buy', disabled: purse() < cost, ariaLabel: `Buy ${x.name} for ${cost} coins` });
+  buy.append(coinText(cost));
+  buy.onclick = () => {
+    const r = record();
+    store.set('record', { ...r, spent: (r.spent || 0) + cost, owned: [...(r.owned || []), kind + ':' + x.id] });
+    // Put it on straight away (the selfie still needs its picture first).
+    if (kind === 'skin' && x.id !== 'selfie') { skin = x.id; store.set('skin', skin); }
+    else if (kind !== 'skin') { looks[kind] = x.id; store.set(kind, x.id); }
+    say(); redraw(); drawLooks(); hello();
+  };
+  say(`${how} or `, buy, ' ', coinText(purse()));
+}
 function drawGrid() {
   const g = $('grid');
   g.textContent = '';
   for (const r of RACERS.list) {
-    const b = document.createElement('button'), locked = !RACERS.earned(r, myWins, myPlays);
+    const b = document.createElement('button'), locked = !has('skin', r);
     const need = r.plays ? `${r.plays} race${r.plays > 1 ? 's' : ''}` : `${r.wins} win${r.wins > 1 ? 's' : ''}`;
     if (locked && r.secret) continue;
     b.className = 'tile' + (locked ? ' lock' : '') + (r.id === skin ? ' sel' : '');
@@ -1047,8 +1083,8 @@ function drawGrid() {
     const face = r.id === 'selfie' && !locked ? store.get('face', null) : null;
     b.innerHTML = `<img src="${thumb(r.id, cfg.ring, face)}" alt=""><span>${locked ? need : r.name}</span>`;
     b.onclick = () => {
-      if (locked) { $('o-msg').textContent = r.plays ? `Play ${r.plays - myPlays} more to unlock ${r.name}` : `Win ${r.wins - myWins} more to unlock ${r.name}`; return; }
-      $('o-msg').textContent = '';
+      if (locked) return offer('skin', r, r.plays ? `Play ${r.plays - myPlays} more` : `Win ${r.wins - myWins} more`, drawGrid);
+      say();
       const wear = () => { skin = r.id; store.set('skin', skin); drawGrid(); drawLooks(); hello(); };
       // The selfie rider takes a picture the first time, and again if tapped while already on.
       if (r.id === 'selfie' && (!face || skin === r.id)) return SELFIE.open(url => { store.set('face', url); wear(); });
@@ -1065,12 +1101,13 @@ function drawLooks() {
   const rides = $('rides');
   rides.textContent = '';
   for (const x of RACERS.rides) {
-    const b = document.createElement('button'), locked = !RACERS.earned(x, myWins, myPlays);
+    const b = document.createElement('button'), locked = !has('ride', x);
     const need = x.plays ? `${x.plays} races` : `${x.wins} win${x.wins > 1 ? 's' : ''}`;
     b.className = 'look ride' + (looks.ride === x.id ? ' sel' : '') + (locked ? ' lock' : '');
     b.innerHTML = `<img src="${thumb(skin, cfg.ring, skin === 'selfie' ? store.get('face', null) : null, x.id)}" alt=""><span>${locked ? need : x.name}</span>`;
     b.onclick = () => {
-      if (locked) { $('o-msg').textContent = x.plays ? `Play ${x.plays - myPlays} more races to unlock ${x.name}` : `Win ${x.wins - myWins} more to unlock ${x.name}`; return; }
+      if (locked) return offer('ride', x, x.plays ? `Play ${x.plays - myPlays} more` : `Win ${x.wins - myWins} more`, drawLooks);
+      say();
       picked('ride', x.id);
       hello();
     };
@@ -1081,13 +1118,14 @@ function drawLooks() {
     const row = $(kind + 's');
     row.textContent = '';
     for (const x of list) {
-      const b = document.createElement('button'), locked = x.wins > lookScore();
+      const b = document.createElement('button'), locked = x.wins > lookScore() && !owns(kind + ':' + x.id);
       b.className = 'look' + (pickLook(list, looks[kind], lookScore()) === x ? ' sel' : '') + (locked ? ' lock' : '');
       const colors = (x.colors || (x.top ? [x.top, x.low] : [x.floor?.colors[0] ?? 0x2fb7c9, x.ground ?? 0x2f7fd6])).map(c => '#' + c.toString(16).padStart(6, '0'));
       b.style.background = `linear-gradient(135deg, ${colors.join(', ')})`;
       b.textContent = locked ? `${x.wins} win${x.wins > 1 ? 's' : ''}` : x.name;
       b.onclick = () => {
-        if (locked) { $('o-msg').textContent = `Win ${x.wins - myWins} more, or play ${x.wins * 3 - myPlays} more races, to unlock ${x.name}`; return; }
+        if (locked) return offer(kind, x, `Win ${x.wins - myWins} more`, drawLooks);
+        say();
         picked(kind, x.id);
       };
       row.append(b);
@@ -1104,7 +1142,7 @@ function drawTabs() {
   for (const t of ['Rider', 'Floatie', 'World', 'Slide', 'Sky']) {
     if (t === 'Slide' && !slide) continue;
     const ICON = { Rider: 'account', Floatie: 'tire', World: 'map', Slide: 'water', Sky: 'weather-partly-cloudy' };
-    $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; $('o-msg').textContent = ''; drawTabs(); } }));
+    $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; say(); drawTabs(); } }));
   }
   for (const p of document.querySelectorAll('[data-tab]')) p.hidden = p.dataset.tab !== tab;
 }
@@ -1429,6 +1467,7 @@ $('friends-btn').onclick = () => {
   const mine = store.get('record', {});
   $('face').src = thumb(skin, cfg.ring, skin === 'selfie' ? store.get('face', null) : null, looks.ride);
   $('me-name').textContent = $('name').value.trim() || 'Player';
+  $('me-coins').textContent = purse();
   $('me-wins').textContent = Math.max(myWins, mine.wins || 0);
   $('me-plays').textContent = Math.max(myPlays, mine.plays || 0);
   for (const id of ['f-mine', 'f-row']) $(id).hidden = !SOCIAL;

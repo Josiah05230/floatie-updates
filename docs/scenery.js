@@ -83,7 +83,7 @@ const NOISE_GLSL = `
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`;
 
 function buildScene(T, time, theme, sky, world = WORLDS[0]) {
-  const { N, pts, length, kick, ramps, boosts, buoys, at, surface, rand, minY } = T;
+  const { N, pts, length, coins, kick, ramps, boosts, buoys, at, surface, rand, minY } = T;
   if (world.floor) theme = world.floor;                 // a place of its own paints its own run
   const group = new THREE.Group(), owned = [];
   const own = x => { owned.push(x); return x; };
@@ -264,6 +264,11 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   many(new THREE.SphereGeometry(.8, 20, 14), shiny({ color: 0xff4040 }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, .7)));
   many(new THREE.TorusGeometry(.8, .24, 10, 24), shiny(), buoys, (d, b) => { d.position.copy(surface(b.s, b.a, .7)); d.rotation.x = Math.PI / 2; });
   many(new THREE.ConeGeometry(.25, .7, 10), shiny({ color: 0xffd23f }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, 1.7)));
+  const gold = many(new THREE.CylinderGeometry(.55, .55, .14, 20).rotateX(Math.PI / 2), shiny({ color: 0xffc81e, metalness: .6, roughness: .25, emissive: 0x6b4a00 }), coins, (d, c) => {
+    d.position.copy(surface(c.s, c.a, .9));
+    d.lookAt(d.position.clone().add(at(c.s).fwd));
+  });
+  group.userData.takeCoin = i => { gold.setMatrixAt(i, gone); gold.instanceMatrix.needsUpdate = true; };
   // Each ramp is one smooth sheet from wall to wall that curls up to a bright lip.
   for (const s of ramps) {
     const rows = 10, cols = 28, pos = [], col = [], idx = [], lip = [];

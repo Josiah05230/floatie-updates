@@ -18,7 +18,8 @@ const SKIES = [
   { id: 'cotton', name: 'Cotton Candy', wins: 7, top: 0xff9fd0, low: 0xfff0c9, sea: 0x8fd8e8, light: 1 },
   { id: 'space', name: 'Outer Space', wins: 13, top: 0x000004, low: 0x2a0b45, sea: 0x140828, light: .75, stars: true },
 ];
-const pickLook = (list, id, wins = Infinity) => list.find(x => x.id === id && x.wins <= wins) || list[0];
+const pickLook = (list, id, wins = Infinity) => list.find(x => x.id === id && (x.wins <= wins || owns(x.key))) || list[0];
+for (const [kind, list] of [['slide', SLIDES], ['sky', SKIES]]) list.forEach(x => { x.key = kind + ':' + x.id; });
 
 function makeSky(scene, hemi, sun, renderer) {
   const uniforms = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sunc: { value: new THREE.Color() }, clouds: { value: 1 }, uTime: { value: 0 } };
