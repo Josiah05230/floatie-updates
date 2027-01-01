@@ -516,6 +516,7 @@ function leavePool() {
 function newCar(e) {
   const car = { id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
   car.body = RACERS.make(e.skin, e.ring, e.face);
+  car.body.scale.setScalar(1.3);                    // big, easy-to-read floaties
   car.shadow = FX_MESH.shadow();
   car.wake = FX_MESH.wake();
   car.mesh.add(car.body, car.shadow, car.wake);
@@ -776,7 +777,7 @@ function raceTick(now, dt) {
     let want, look;
     if (me && me.pool) {
       nose.set(Math.sin(me.pool.h), 0, Math.cos(me.pool.h));
-      want = pos.clone().addScaledVector(nose, -11 * cfg.dist / 100).addScaledVector(UP, 6.5 * cfg.height / 100);
+      want = pos.clone().addScaledVector(nose, -9 * cfg.dist / 100).addScaledVector(UP, 5.4 * cfg.height / 100);
       look = pos.clone().addScaledVector(nose, 6);
     } else if (me && me.air) {           // pull up and look down so you can pick a target
       let d = tmp.set(me.air.vel.x, 0, me.air.vel.z).normalize();
@@ -815,7 +816,7 @@ function raceTick(now, dt) {
     $('speedfx').style.opacity = 0;
   } else if (me) {
     const ahead = [...race.cars.values()].filter(c => progress(c) > progress(me)).length;
-    $('place').textContent = ordinal(ahead + 1);
+    $('place').innerHTML = `${ahead + 1}<sup>${ordinal(ahead + 1).slice(String(ahead + 1).length).toUpperCase()}</sup>`;
     $('speed').textContent = left > 0 ? '' : Math.round(me.v * 2.2) + ' mph';
     SOUND.wind(left > 0 || race.done ? 0 : me.v);
     const b = $('jump');
@@ -889,7 +890,7 @@ function drawGrid() {
     g.append(b);
   }
 }
-const looks = { slide: store.get('slide', 'lagoon'), sky: store.get('sky', 'day') };
+const looks = { slide: store.get('slide', 'park'), sky: store.get('sky', 'park') };
 function drawLooks() {
   for (const [kind, list] of [['slide', SLIDES], ['sky', SKIES]]) {
     const row = $(kind + 's');
@@ -1146,7 +1147,7 @@ function dropDemo() {
 let slow = 0;
 function keepSmooth(dt) {
   slow = dt > .028 ? slow + dt : Math.max(0, slow - dt);
-  if (slow > 3 && sharp > 1) { sharp = Math.max(1, sharp - .35); renderer.setPixelRatio(sharp); resize(); slow = 0; }
+  if (slow > 3 && sharp > 1.4) { sharp = Math.max(1.4, sharp - .3); renderer.setPixelRatio(sharp); resize(); slow = 0; }
 }
 
 // ---------- loop ----------

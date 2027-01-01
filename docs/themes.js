@@ -1,6 +1,7 @@
 // Slide and sky looks, unlocked by wins. Each phone shows the one its player picked.
 'use strict';
 const SLIDES = [
+  { id: 'park', name: 'Water Park', wins: 0, pattern: 'park', colors: [0xff3d9a, 0x2fb7c9, 0xffd23f], clear: .45 },
   { id: 'lagoon', name: 'Lagoon', wins: 0, pattern: 'stripes', colors: [0x12a7c4, 0x7fe3e8, 0xffd23f] },
   { id: 'candy', name: 'Candy Cane', wins: 0, pattern: 'swirl', colors: [0xff4f6d, 0xffffff, 0xff9db5] },
   { id: 'rainbow', name: 'Rainbow', wins: 2, pattern: 'rainbow', colors: [0xff5c5c, 0xffd23f, 0x9b6bff] },
@@ -10,6 +11,7 @@ const SLIDES = [
   { id: 'gold', name: 'Solid Gold', wins: 18, pattern: 'stripes', colors: [0xd9a520, 0xffe27a, 0xffffff] },
 ];
 const SKIES = [
+  { id: 'park', name: 'Golden Hour', wins: 0, top: 0x6db6ee, low: 0xffcfae, sea: 0x35b3d6, light: 1.05 },
   { id: 'day', name: 'Sunny', wins: 0, top: 0x2f8fe0, low: 0xbfeaff, sea: 0x1687c9, light: 1 },
   { id: 'sunset', name: 'Sunset', wins: 1, top: 0x4a2d6e, low: 0xffa45c, sea: 0x7a4a78, light: .85 },
   { id: 'night', name: 'Starry', wins: 3, top: 0x050716, low: 0x1c2a55, sea: 0x0c1c3c, light: .65, stars: true },

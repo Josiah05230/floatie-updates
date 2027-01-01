@@ -53,7 +53,19 @@ function slideTexture(theme) {
   const t = canvasTexture(W, H, g => {
     const rect = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
     rect(c1, 0, 0, W, H);
-    if (theme.pattern === 'rainbow') for (let y = 0; y < H; y += 4) rect(`hsl(${y / H * 360},88%,60%)`, 0, y, W, 5);
+    if (theme.pattern === 'park') {
+      // Bright lanes down the floor, candy stripes up both walls.
+      const wall = 46, lanes = ['#2f7fd6', '#2fb7c9', '#43c97a', '#2fb7c9', '#2f7fd6'], lane = (W - wall * 2) / lanes.length;
+      lanes.forEach((c, i) => rect(c, wall + i * lane, 0, lane + 1, H));
+      for (const x of [0, W - wall]) {
+        g.save(); g.beginPath(); g.rect(x, 0, wall, H); g.clip();
+        rect(c3, x, 0, wall, H);
+        g.fillStyle = c1;
+        for (let y = -64; y < H + 64; y += 64) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + wall, y + 32); g.lineTo(x + wall, y + 64); g.lineTo(x, y + 32); g.fill(); }
+        g.restore();
+        rect('#ffffff', x ? x : wall - 5, 0, 5, H);
+      }
+    } else if (theme.pattern === 'rainbow') for (let y = 0; y < H; y += 4) rect(`hsl(${y / H * 360},88%,60%)`, 0, y, W, 5);
     else if (theme.pattern === 'swirl') for (let y = -H; y < H * 2; y += 128) {
       g.fillStyle = c2; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y + 128); g.lineTo(W, y + 192); g.lineTo(0, y + 64); g.fill();
     } else if (theme.pattern === 'dots') {
@@ -65,9 +77,9 @@ function slideTexture(theme) {
       rect(c3, 30, 0, 14, H); rect(c3, W - 44, 0, 14, H);
     }
     // Moulded panel seams and a darker, wetter middle.
-    for (let y = 0; y < H; y += 128) { rect('rgba(0,0,0,.22)', 0, y, W, 3); rect('rgba(255,255,255,.35)', 0, y + 3, W, 3); }
+    for (let y = 0; y < (theme.pattern === 'park' ? 0 : H); y += 128) { rect('rgba(0,0,0,.22)', 0, y, W, 3); rect('rgba(255,255,255,.35)', 0, y + 3, W, 3); }
     const shade = g.createLinearGradient(0, 0, W, 0);
-    shade.addColorStop(0, 'rgba(255,255,255,.28)'); shade.addColorStop(.5, 'rgba(0,30,70,.22)'); shade.addColorStop(1, 'rgba(255,255,255,.28)');
+    shade.addColorStop(0, 'rgba(255,255,255,.28)'); shade.addColorStop(.5, theme.pattern === 'park' ? 'rgba(0,30,70,0)' : 'rgba(0,30,70,.22)'); shade.addColorStop(1, 'rgba(255,255,255,.28)');
     g.fillStyle = shade; g.fillRect(0, 0, W, H);
   });
   t.wrapT = THREE.RepeatWrapping;
@@ -153,7 +165,7 @@ function buildScene(T, time, theme, sky) {
   // Water: a see-through sheet with ripples, foam running downhill and the sun glinting off it.
   const water = own(new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { tint: { value: new THREE.Color() }, skyc: { value: new THREE.Color() } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { tint: { value: new THREE.Color() }, skyc: { value: new THREE.Color() }, thick: { value: 1 } }]),
     vertexShader: `attribute vec2 sa; uniform float uTime; varying vec2 vSA; varying vec3 vW;
       #include <fog_pars_vertex>
       void main() {
@@ -165,7 +177,7 @@ function buildScene(T, time, theme, sky) {
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform float uTime; uniform vec3 tint, skyc; varying vec2 vSA; varying vec3 vW;
+    fragmentShader: `uniform float uTime, thick; uniform vec3 tint, skyc; varying vec2 vSA; varying vec3 vW;
       #include <fog_pars_fragment>
       ${NOISE_GLSL}
       void main() {
@@ -179,11 +191,12 @@ function buildScene(T, time, theme, sky) {
         vec3 c = mix(tint * .72, tint * 1.25, n);
         c = mix(c, skyc, fres * .65);
         c = mix(c, vec3(1.), clamp(streak * .45 + edge * .55, 0., 1.)) + glint * .5;
-        gl_FragColor = vec4(c, clamp(.4 + fres * .25 + streak * .2 + edge * .25 + glint * .6, 0., .9));
+        gl_FragColor = vec4(c, clamp(.4 + fres * .25 + streak * .2 + edge * .25 + glint * .6, 0., .9) * thick);
         #include <fog_fragment>
       }`,
   }));
   water.uniforms.uTime = time;
+  water.uniforms.thick.value = theme.clear || 1;      // thinner where the floor is the show
   water.uniforms.tint.value.copy(linear(theme.water || 0x2fc0ff));
   water.uniforms.skyc.value.copy(linear(sky.low));
 
