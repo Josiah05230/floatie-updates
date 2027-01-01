@@ -117,8 +117,8 @@ function miniClock(now) {
   const left = (race.t0 - now) / 1000;
   race.live = left <= 0;
   const beat = Math.max(0, Math.ceil(Math.min(3, left)));
-  if (beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
-  $('big').textContent = left > 0 ? beat : left > -.8 ? 'GO!' : '';
+  if (left <= 3.5 && beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
+  $('big').textContent = left > 3.5 ? '...' : left > 0 ? beat : left > -.8 ? 'GO!' : '';
   $('nosignal').style.display = !HOST && (race.offline || (!race.over && left < -1.5 && now - race.heard > 1500)) ? 'block' : 'none';
   if (now > race.popUntil) $('pop').textContent = '';
   return -left;

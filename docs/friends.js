@@ -187,6 +187,7 @@ const FRIENDS = (() => {
     catch (e) { if (!offline) console.warn('friends offline', e.message); offline = true; changed(); }
   }
   return {
+    log(text) { if (account?.uid) db('PUT', 'logs/' + account.uid, { name: myName(), ver: navigator.userAgent.slice(0, 200), log: text.slice(-18000), at: { '.sv': 'timestamp' } }).catch(() => {}); },
     watch, google,
     signedIn: () => !!account?.google,
     start(opts) {

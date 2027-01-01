@@ -19,6 +19,16 @@ const store = {
   set: (k, v) => { try { localStorage.setItem('ff.' + k, JSON.stringify(v)); } catch {} },
 };
 
+// A short diary on each phone, sent to the game's database so a problem someone had can be looked up.
+function LOG(text) {
+  store.set('log', [...store.get('log', []), new Date().toISOString().slice(5, 19) + ' ' + text].slice(-150));
+  clearTimeout(LOG.later);
+  LOG.later = setTimeout(() => FRIENDS.log(store.get('log', []).join('\n')), 4000);
+}
+addEventListener('error', e => LOG(`error ${e.message} ${(e.filename || '').split('/').pop()}:${e.lineno}`));
+addEventListener('unhandledrejection', e => LOG('reject ' + (e.reason?.message || e.reason)));
+document.addEventListener('visibilitychange', () => LOG(document.hidden ? 'hidden' : 'shown'));
+
 // ---------- settings ----------
 const DEFAULTS = { turn: 100, air: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', cam: 'Calm', items: 'On', ring: null, field: 6, skill: 'Normal', len: 'Normal', track: 'Surprise' };
 const TURN = 1.5;   // what 100% turn speed means
@@ -94,8 +104,10 @@ let race = null;
 let ws = null, net = null;
 const send = m => { for (const s of [ws, net]) if (s && s.readyState === 1) s.send(JSON.stringify(m)); };
 // The host's clock as this phone reads it, so every position can say when it was true.
-let hostClock = { ahead: 0, rtt: 1e9, asked: 0 };
+let hostClock = { ahead: 0, rtt: 1e9 };
 const hostNow = () => performance.now() + (HOST ? 0 : hostClock.ahead);
+// The clock is read all the time, not just mid-race, so it is ready before the start.
+setInterval(() => { if (!HOST && answered) send({ t: 'ping', c: performance.now() }); }, 2000);
 const toHost = m => HOST ? hostGot('host', m) : send(m);
 const toAll = m => { if (HOST) { send({ to: null, m }); clientGot(m); } };
 const toOne = (id, m) => id === 'host' ? clientGot(m) : send({ to: id, m });
@@ -227,6 +239,11 @@ function hostGot(id, m) {
   if (m.t === 'out') return knockOut(H.race, e);
   if (m.t === 'mini') { e.state = m.s; e.at = performance.now(); return; }
   if (m.t === 'take') return take(m.k);
+  if (m.t === 'ready') {
+    const R = H.race;
+    if (R?.need && m.seed === R.seed && R.need.delete(id)) { LOG(`ready ${H.players.get(id)?.name} built in ${m.ms} ms, ping ${m.rtt}`); if (!R.need.size) startGun(R); }
+    return;
+  }
   if (m.t === 'soap') return toAll({ t: 'soap', from: e.id, s: +m.s || 0 });
   if (m.t === 'soaped') return toAll({ t: 'foam', id: e.id, by: m.by });
   if (m.t === 'pos' && !e.done) { e.state = m.s; e.v = +m.v || 0; e.at = +m.at || performance.now(); }
@@ -281,6 +298,15 @@ function dropRacer(id) {
 function sendLobby() {
   toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, face, fc }) => ({ id, name, skin, ring, face, fc })) });
 }
+const HOLD_START = 5000;
+function startGun(R) {
+  if (R !== H.race || R.went) return;
+  R.went = true;
+  clearTimeout(R.hold);
+  if (R.need.size) LOG('start without ' + R.need.size + ' phone(s)');
+  R.t0 = performance.now() + 3500;
+  toAll({ t: 'go', seed: R.seed, at: R.t0, in: 3500 });
+}
 function hostStart() {
   if (H.race || !H.players.size) return;
   const ents = new Map();
@@ -301,7 +327,12 @@ function hostStart() {
   // Last Splash needs far more slide than anyone can outlast.
   H.race = { game, level: beatLevel, kind, ents, order: [], fallen: [], start: ents.size, seed: Math.random() * 1e9 | 0, len: game === 'last' ? 1500 : LEN[cfg.len], items: cfg.items === 'On', t0: performance.now() + 3500, last: 0, deadline: 0 };
   MINI[game]?.host(H.race);
-  toAll(raceMsg(H.race));
+  // Nobody's countdown starts until every phone has built the slide (a slow or laggy one gets a few seconds).
+  const R = H.race;
+  R.t0 = performance.now() + HOLD_START + 3500;
+  R.need = new Set([...ents.values()].filter(e => !e.bot && e.conn !== 'host').map(e => e.conn));
+  toAll({ ...raceMsg(R), in: HOLD_START + 3500 });
+  if (R.need.size) R.hold = setTimeout(() => startGun(R), HOLD_START); else startGun(R);
   sendLobby();
 }
 function finish(e) {
@@ -438,6 +469,8 @@ function clientGot(m) {
       return;
     }
     myId = m.you || myConn;
+    const building = performance.now();
+    LOG(`race ${m.game} as ${HOST ? 'host' : 'guest'}, v${VERSION}`);
     if (MINI[m.game]) { endRace(); dropDemo(); MINI[m.game].start(m); }
     else {
       startRace(m);
@@ -445,6 +478,13 @@ function clientGot(m) {
       if (m.in !== undefined) race.t0 = performance.now() + m.in;
       if (me && m.at) { me.s = m.at[0]; me.a = m.at[1]; }
     }
+    if (!HOST && race) send({ t: 'ready', seed: m.seed, ms: Math.round(performance.now() - building), rtt: hostClock.rtt < 1e9 ? Math.round(hostClock.rtt) : null });
+  }
+  // The start, on the host's clock, so a message that arrives late only shortens this phone's countdown.
+  if (m.t === 'go' && race && race.seed === m.seed) {
+    race.t0 = !HOST && hostClock.rtt < 1e9 ? m.at - hostClock.ahead : performance.now() + m.in;
+    if (!HOST) LOG(`go with ${Math.round(race.t0 - performance.now())} ms left`);
+    return;
   }
   if (m.t === 'pong') {
     const now = performance.now(), rtt = now - m.c;
@@ -795,8 +835,8 @@ function raceTick(now, dt) {
   const left = (race.t0 - now) / 1000;
   race.live = left <= 0;
   const beat = Math.max(0, Math.ceil(Math.min(3, left)));
-  if (beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
-  $('big').textContent = left > 0 ? beat : left > -.8 ? 'GO!' : now < race.splashUntil ? 'Splash!' : '';
+  if (left <= 3.5 && beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
+  $('big').textContent = left > 3.5 ? '...' : left > 0 ? beat : left > -.8 ? 'GO!' : now < race.splashUntil ? 'Splash!' : '';
   const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive, turn: TURN * cfg.air / 100 };
   if (me && me.gone && !race.out) { race.out = true; pop('Out!', '#ff8a8a'); SOUND.play('splash'); }
   if (me && left <= 0 && !race.done && !race.out) {
@@ -826,7 +866,6 @@ function raceTick(now, dt) {
       toHost({ t: 'done' });
       if (!race) return;          // the host's race ends here if it was last
     }
-    if (!HOST && now - hostClock.asked > 1000) { hostClock.asked = now; send({ t: 'ping', c: now }); }
     if (!HOST && now - race.sent > 66) { race.sent = now; send({ t: 'pos', s: pack(me), v: r1(me.v), at: Math.round(hostNow()) }); }
     if (HOST && H.race) { const e = H.race.ents.get(myId); if (e) { e.state = pack(me); e.v = me.v; e.at = now; } }
   }
@@ -1436,7 +1475,7 @@ $('pwa').onclick = () => { if (installer) installer.prompt(); installer = null; 
 
 // ---------- updates between races ----------
 // A newer game is picked up in the menu, between races, without closing it. Friends reload and rejoin.
-const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'icons.js', 'selfie.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'racers.js', 'scenery.js', 'themes.js', 'worlds.js', 'chat.js', 'friends.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
+const FILES = ['./', 'index.html', 'game.js', 'arcade.js', 'icons.js', 'selfie.js', 'pool.js', 'beat.js', 'boot.js', 'net.js', 'fx.js', 'physics.js', 'models.js', 'racers.js', 'scenery.js', 'themes.js', 'worlds.js', 'chat.js', 'friends.js', 'track.js', 'qrcode.js', 'three.min.js', 'peerjs.min.js'];
 const latestVersion = () => fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(Number);
 // The app downloads new files itself; a web page only has to load them again.
 const APP_FILES = !!(window.Android && Android.install) && location.hostname === '127.0.0.1';
