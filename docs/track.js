@@ -111,6 +111,12 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
     buoys.push({ s, a: (rand() - .5) * 1.6 });
   }
 
+  const items = [];
+  for (let s = 100; s < length - 100; s += 85 + rand() * 50) {
+    if (ramps.some(r => Math.abs(r - s) < 25) || buoys.some(b => Math.abs(b.s - s) < 10)) continue;
+    items.push({ s, a: (rand() - .5) * 1.3 });
+  }
+
   function at(s) {
     const x = Math.max(0, Math.min(N - .001, s / STEP)), i = x | 0, f = x - i, A = pts[i], B = pts[i + 1];
     return {
@@ -147,5 +153,5 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
   }
 
   const mesh = (time, theme, sky) => buildScene({ N, pts, length, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky);
-  return { length, minY, pieces: plan.names, boosts, buoys, ramps, at, surface, landing, mesh };
+  return { length, minY, pieces: plan.names, boosts, buoys, items, ramps, at, surface, landing, mesh };
 }

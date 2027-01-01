@@ -20,7 +20,7 @@ const store = {
 };
 
 // ---------- settings ----------
-const DEFAULTS = { turn: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', ring: null, field: 6, skill: 'Normal', len: 'Normal', track: 'Surprise' };
+const DEFAULTS = { turn: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', cam: 'Calm', items: 'On', ring: null, field: 6, skill: 'Normal', len: 'Normal', track: 'Surprise' };
 const TURN = 1.5;   // what 100% turn speed means
 const cfg = { ...DEFAULTS, vol: store.get('sound', 1) ? 100 : 0, ...store.get('cfg', {}) };
 const SKILL = { Easy: [.7, .12], Normal: [.84, .14], Hard: [.98, .08] };      // slowest bot, spread
@@ -174,6 +174,7 @@ function hostGot(id, m) {
   if (m.t === 'leave' && !e) return toAll({ t: 'left', id });
   if (!e) return;
   if (m.t === 'leave') return dropRacer(e.id);
+  if (m.t === 'soap') return toAll({ t: 'soap', from: e.id, s: +m.s || 0 });
   if (m.t === 'pos' && !e.done) e.state = m.s;
   if (m.t === 'done' && !e.done) finish(e);
 }
@@ -195,7 +196,7 @@ function rejoin(conn, k) {
   clearTimeout(e.away);
   H.players.delete(e.conn);
   e.conn = conn;
-  toOne(conn, { t: 'race', seed: R.seed, len: R.len, kind: R.kind, ents: entsMsg(R.ents), you: e.id, at: e.state, in: R.t0 - performance.now() });
+  toOne(conn, { t: 'race', seed: R.seed, len: R.len, kind: R.kind, items: R.items, ents: entsMsg(R.ents), you: e.id, at: e.state, in: R.t0 - performance.now() });
 }
 // Someone left mid-race: take their floatie off every screen. With no people left, the race is scrapped.
 function dropRacer(id) {
@@ -226,8 +227,8 @@ function hostStart() {
   const n = ents.size;
   for (const e of ents.values()) e.lane = n > 1 ? (lane++ / (n - 1) - .5) * 1.8 : 0;
   const kinds = Object.keys(TRACKS), kind = TRACKS[cfg.track] ? cfg.track : kinds[Math.random() * kinds.length | 0];
-  H.race = { kind, ents, order: [], seed: Math.random() * 1e9 | 0, len: LEN[cfg.len], t0: performance.now() + 3500, last: 0, deadline: 0 };
-  toAll({ t: 'race', seed: H.race.seed, len: H.race.len, kind: H.race.kind, ents: entsMsg(ents) });
+  H.race = { kind, ents, order: [], seed: Math.random() * 1e9 | 0, len: LEN[cfg.len], items: cfg.items === 'On', t0: performance.now() + 3500, last: 0, deadline: 0 };
+  toAll({ t: 'race', seed: H.race.seed, len: H.race.len, kind: H.race.kind, items: H.race.items, ents: entsMsg(ents) });
   sendLobby();
 }
 function finish(e) {
@@ -274,6 +275,7 @@ function hostTick(now, dt) {
     const car = race.cars.get(e.id);
     if (!car) continue;
     step(race.track, car, botDrive(race.track, car, e.bot, dt), dt, race.cars.values(), e.bot.skill);
+    if (car.event === 'item' && useItem(car, ![...race.cars.values()].some(c => c !== car && progress(c) > progress(car))) === 'soap') toAll({ t: 'soap', from: car.id, s: progress(car) });
     e.state = pack(car);
     if (car.s >= race.track.length) finish(e);
     if (!H.race) return;
@@ -324,6 +326,11 @@ function clientGot(m) {
   if (m.t === 'pool' && race && m.id !== myId) {
     const c = race.cars.get(m.id);
     if (c) { if (!c.pool) enterPool(c); c.pool.net = m.p; }
+  }
+  if (m.t === 'soap' && race) for (const c of race.cars.values()) {
+    if (c.id === m.from || c.pool || c.shield > 0 || !(c.id === myId || (HOST && c.bot)) || progress(c) <= m.s) continue;
+    c.soap = 2.5;
+    if (c.id === myId) pop('Soaped!', '#ff8fd0');
   }
   if (m.t === 'over') showResults(m.order);
   if (m.t === 'left' && race && m.id !== myId) {
@@ -461,6 +468,18 @@ function startRace(m) {
     group.add(car.mesh);
   }
   $('bar').innerHTML = m.ents.map(e => `<i data-id="${e.id}" style="background:#${(e.ring ?? RACERS.byId[e.skin].ring).toString(16).padStart(6, '0')};${e.id === myId ? 'width:22px;height:22px;left:-7px;z-index:2' : ''}"></i>`).join('');
+  if (!m.items) track.items = [];
+  const box = new THREE.BoxGeometry(1.15, 1.15, 1.15);
+  race.boxes = track.items.map(b => {
+    const mesh = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0xc45cff, transparent: true, opacity: .75 }));
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0xffffff })));
+    mesh.position.copy(track.surface(b.s, b.a, .9));
+    group.add(mesh);
+    return mesh;
+  });
+  race.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 14), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: .25, depthWrite: false }));
+  race.bubble.position.y = .9;
+  $('soap').classList.remove('on');
   show(null);
   pop(m.kind + ' track', '#ffffff');
 }
@@ -581,6 +600,12 @@ function raceTick(now, dt) {
     if (me.event === 'splash') { pop('Missed!', '#ff8a8a'); spray.burst(at, 60, 0xe8fbff, 12); race.shake = .5; }
     if (me.event === 'land') spray.burst(at, 35, 0xe8fbff, 8);
     if (me.event === 'bump') race.shake = .3;
+    if (me.event === 'item') {
+      const got = useItem(me, ![...race.cars.values()].some(c => c !== me && progress(c) > progress(me)));
+      pop(...ITEMS[got]);
+      spray.burst(at, 40, 'party', 8);
+      if (got === 'soap') toHost({ t: 'soap', s: progress(me) });
+    }
     if (me.s >= T.length) {
       race.done = true;
       race.splashUntil = now + 1500;
@@ -610,6 +635,12 @@ function raceTick(now, dt) {
   const lost = !HOST && (race.offline || (!race.over && left < -1.5 && now - race.heard > 1500));
   $('nosignal').style.display = lost ? 'block' : 'none';
   if (race.offline && now - race.offline > 45000) { endRace(); return show('menu'); }
+  race.boxes.forEach((b, i) => { b.visible = !(me && me.hit.has('i' + i)); b.rotation.set(.5, now / 600 + i, .3); });
+  if (me) {
+    if (race.bubble.parent !== me.mesh) me.mesh.add(race.bubble);
+    race.bubble.visible = me.shield > 0;
+  }
+  $('soap').classList.toggle('on', !!(me && me.soap > 0 && !me.pool));
   // Landing marker.
   marker.visible = !!(me && me.air);
   if (marker.visible) {
@@ -625,31 +656,37 @@ function raceTick(now, dt) {
     marker.scale.setScalar(good ? 1.4 + Math.sin(now / 80) * .2 : 1);
   }
   if (mine) {
-    const { pos, F } = mine;
+    const { pos, F } = mine, calm = cfg.cam === 'Calm';
     let want, look;
     if (me && me.pool) {
       nose.set(Math.sin(me.pool.h), 0, Math.cos(me.pool.h));
       want = pos.clone().addScaledVector(nose, -11 * cfg.dist / 100).addScaledVector(UP, 6.5 * cfg.height / 100);
       look = pos.clone().addScaledVector(nose, 6);
     } else if (me && me.air) {           // pull up and look down so you can pick a target
-      const d = tmp.set(me.air.vel.x, 0, me.air.vel.z).normalize();
+      let d = tmp.set(me.air.vel.x, 0, me.air.vel.z).normalize();
+      if (calm) d = (race.camDir || (race.camDir = d.clone())).lerp(d, Math.min(1, dt * 3)).normalize();
       want = pos.clone().addScaledVector(d, -11 * cfg.dist / 100).addScaledVector(UP, 9 * cfg.height / 100);
       look = pos.clone().addScaledVector(d, 13).addScaledVector(UP, -7);
+    } else if (calm && me) {             // stays near the middle of the slide, level, so the view hardly sways
+      race.camDir = null;
+      const mid = pos.clone().lerp(F.p, .6);
+      want = mid.clone().addScaledVector(F.fwd, -9 * cfg.dist / 100).addScaledVector(UP, (F.tube ? 2.6 : 4.6) * cfg.height / 100);
+      look = mid.clone().addScaledVector(F.fwd, 10).addScaledVector(UP, .6);
     } else {
       want = pos.clone().addScaledVector(F.fwd, -8.5 * cfg.dist / 100).addScaledVector(F.up, (F.tube ? 2.6 : 4.4) * cfg.height / 100);
       look = pos.clone().addScaledVector(F.fwd, 8).addScaledVector(F.up, .6);
     }
     if (!race.camReady) { camera.position.copy(want); race.look = look.clone(); race.camReady = true; }
     camera.position.lerp(want, Math.min(1, dt * 8));
-    race.look.lerp(look, Math.min(1, dt * 9));
-    if (race.shake > 0) {
+    race.look.lerp(look, Math.min(1, dt * (calm ? 8 : 9)));   // calm: same rate as the camera, so no nodding
+    if (race.shake > 0 && !calm) {
       race.shake -= dt;
       camera.position.x += (Math.random() - .5) * race.shake;
       camera.position.y += (Math.random() - .5) * race.shake;
     }
     camera.lookAt(race.look);
     skyDome.follow(camera.position, clock.value);
-    const fov = 68 + (me && !me.pool ? Math.max(0, me.v - 20) * .5 + (me.boost ? 10 : 0) : 0);
+    const fov = 68 + (me && !me.pool && !calm ? Math.max(0, me.v - 20) * .5 + (me.boost ? 10 : 0) : 0);
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
     camera.updateProjectionMatrix();
   }
@@ -668,7 +705,7 @@ function raceTick(now, dt) {
     const b = $('jump');
     b.textContent = me.air ? (race.dive ? 'DIVING' : 'DIVE') : 'HOP';
     b.style.setProperty('--full', me.air ? '100%' : 100 * (1 - me.cool / HOP_EVERY) + '%');
-    $('speedfx').style.opacity = left > 0 ? 0 : clamp01((me.v - 24) / 18) + (me.boost ? .6 : 0);
+    $('speedfx').style.opacity = left > 0 || cfg.cam === 'Calm' ? 0 : clamp01((me.v - 24) / 18) + (me.boost ? .6 : 0);
   }
   if (now > race.popUntil) $('pop').textContent = '';
   for (const i of $('bar').children) i.style.top = 100 * Math.min(1, progress(race.cars.get(i.dataset.id)) / T.length) + '%';
@@ -783,7 +820,7 @@ function drawSettings() {
     i.style.setProperty('--at', 100 * (cfg[k] - i.min) / (i.max - i.min) + '%');
     $('o-' + k).textContent = cfg[k] + (k === 'field' ? '' : k === 'hop' ? ' px' : '%');
   }
-  for (const [k, options] of [['side', ['Left', 'Right']], ['gfx', ['Sharp', 'Smooth']], ['skill', Object.keys(SKILL)], ['len', Object.keys(LEN)], ['track', ['Surprise', ...Object.keys(TRACKS)]]]) {
+  for (const [k, options] of [['side', ['Left', 'Right']], ['gfx', ['Sharp', 'Smooth']], ['cam', ['Calm', 'Lively']], ['items', ['On', 'Off']], ['skill', Object.keys(SKILL)], ['len', Object.keys(LEN)], ['track', ['Surprise', ...Object.keys(TRACKS)]]]) {
     $(k).textContent = '';
     for (const o of options) {
       const b = Object.assign(document.createElement('button'), { textContent: o, className: cfg[k] === o ? 'sel' : '' });

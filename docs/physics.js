@@ -8,7 +8,8 @@ function launch(T, car, kick) {
   const side = F.right.clone().multiplyScalar(Math.cos(a)).addScaledVector(F.up, Math.sin(a));
   const vel = F.fwd.clone().multiplyScalar(car.v).addScaledVector(side, car.va * HALF);
   vel.y += kick;
-  car.air = { p, vel, from: car.s, t: 0 };
+  car.air = { p, vel, from: car.s, t: 0, wings: car.wings };
+  car.wings = false;
 }
 
 // One slice of flight. Returns 'fly', 'splash' or the spot landed on.
@@ -22,7 +23,7 @@ function airStep(T, air, input, dt) {
   air.p.x += -v.z / flat * air.lat * dt;
   air.p.z += v.x / flat * air.lat * dt;
   if (input.dive && !air.dived) { air.dived = true; v.y = Math.min(v.y, -9); }
-  v.y -= AIR_GRAV * (input.dive ? 2.8 : 1) * dt;
+  v.y -= AIR_GRAV * (input.dive ? 2.8 : air.wings ? .6 : 1) * dt;
   const drag = 1 - (input.dive ? .35 : .06) * dt;
   v.x *= drag; v.z *= drag;
   air.p.addScaledVector(v, dt);
@@ -42,7 +43,7 @@ function inPool(T, p) {
 
 // Where you would come down if you carried on like this.
 function predict(T, air, input) {
-  const ghost = { p: air.p.clone(), vel: air.vel.clone(), from: air.from, t: air.t, lat: air.lat, dived: air.dived };
+  const ghost = { p: air.p.clone(), vel: air.vel.clone(), from: air.from, t: air.t, lat: air.lat, dived: air.dived, wings: air.wings };
   for (let i = 0; i < 180; i++) {
     const r = airStep(T, ghost, input, 1 / 30);
     if (r !== 'fly') return r === 'splash' ? null : { ...r, p: ghost.p };
@@ -54,6 +55,8 @@ function step(T, car, input, dt, others, skill = 1) {
   car.boost = Math.max(0, car.boost - dt);
   car.cool = Math.max(0, car.cool - dt);
   car.stun = Math.max(0, car.stun - dt);
+  car.shield = Math.max(0, (car.shield || 0) - dt);
+  car.soap = Math.max(0, (car.soap || 0) - dt);
   car.event = null;
   if (car.air) {
     for (let i = 0; i < 3 && car.air; i++) {
@@ -81,11 +84,12 @@ function step(T, car, input, dt, others, skill = 1) {
   // Downhill pull against water drag; a tucked line down the middle is quickest.
   let push = GRAV * F.slope * 1.35 + 3 - car.v * car.v * .0068 * (1 + Math.abs(car.a) * .12) / (skill * skill);
   if (car.boost) push += 22;
+  if (car.soap) push -= 13;
   for (const o of others) {
     if (o === car || o.air || o.flying) continue;
     const ds = o.s - car.s, da = car.a - o.a;
     if (ds > 1.6 && ds < 14 && Math.abs(da) < .3) push += 2.5;                 // slipstream
-    if (Math.abs(ds) < 1.5 && Math.abs(da) < .32) {                            // bump
+    if (!car.shield && Math.abs(ds) < 1.5 && Math.abs(da) < .32) {                            // bump
       car.va += (Math.sign(da) || (car.id < o.id ? 1 : -1)) * 14 * dt;
       push += (ds > 0 ? -1 : 1) * 16;
       if (!car.stun) { car.stun = .3; car.event = 'bump'; }
@@ -113,11 +117,25 @@ function step(T, car, input, dt, others, skill = 1) {
       car.hit.add(i); car.boost = 1.5; car.cool = 0; car.event = 'boost';
     }
   });
+  T.items.forEach((b, i) => {
+    if (!car.hit.has('i' + i) && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .42) { car.hit.add('i' + i); car.event = 'item'; }
+  });
   T.buoys.forEach(b => {
-    if (was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .27) {
+    if (!car.shield && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .27) {
       car.v *= .6; car.va += (Math.sign(car.a - b.a) || 1) * 2.2; car.stun = .4; car.event = 'bump';
     }
   });
+}
+
+// What comes out of a mystery box. Soaping is pointless from the front, so the leader gets a bubble.
+const ITEMS = { rocket: ['ROCKET!', '#ffe95c'], bubble: ['BUBBLE SHIELD', '#9fe8ff'], wings: ['WINGS! Your next hop flies far', '#ffffff'], soap: ['SOAP! Everyone ahead slips', '#ff8fd0'] };
+function useItem(car, leading) {
+  const names = Object.keys(ITEMS).filter(k => !(leading && k === 'soap'));
+  const got = names[Math.random() * names.length | 0];
+  if (got === 'rocket') car.boost = 3.5;
+  if (got === 'bubble') car.shield = 7;
+  if (got === 'wings') { car.wings = true; car.cool = 0; }
+  return got;
 }
 
 function botDrive(T, car, bot, dt) {
