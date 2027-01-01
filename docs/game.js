@@ -151,11 +151,14 @@ function claimWins(k, name) {
   store.set('names', names);
 }
 
+// Lost progress given back, looked up by a hash of the player's name so the name is not published.
+const GIVEN = { 1521185997: 3 };
+const nameHash = n => [...String(n).toLowerCase().replace(/[^a-z]/g, '')].reduce((h, c) => (h * 33 + c.charCodeAt()) >>> 0, 5381);
 function hostGot(id, m) {
   if (m.t === 'hello') {
     const k = String(m.key).slice(0, 20);
     claimWins(k, String(m.name).slice(0, 12).toLowerCase());
-    for (const [book, n] of [['wins', m.wins | 0], ['plays', m.plays | 0]]) {
+    for (const [book, n] of [['wins', Math.max(m.wins | 0, GIVEN[nameHash(m.name)] | 0)], ['plays', m.plays | 0]]) {
       const all = store.get(book, {});
       if (n > (all[k] || 0)) { all[k] = n; store.set(book, all); }
     }
