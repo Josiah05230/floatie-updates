@@ -32,7 +32,7 @@ function onlineSocket(host, code) {
       peer = new Peer(PEER_PREFIX + code);
       peer.on('open', () => { sock.online = true; });
       peer.on('connection', c => {
-        const id = 'g' + next++;
+        const id = 'p' + next++;      // the app's own server uses g1, g2...
         const gone = () => { if (guests.delete(id)) sock.onmessage({ data: JSON.stringify({ gone: id }) }); };
         c.on('open', () => guests.set(id, c));
         c.on('data', d => { if (guests.has(id)) sock.onmessage({ data: JSON.stringify({ from: id, m: JSON.parse(d) }) }); });

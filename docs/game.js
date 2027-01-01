@@ -8,7 +8,10 @@ const ONLINE = location.protocol === 'https:' || Q.has('online');
 const HOST = Q.has('host') || (ONLINE && !Q.has('room'));
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), n => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[n % 31]).join('');
 let ROOM = (Q.get('room') || '').toUpperCase();
-if (ONLINE && HOST) {                       // your own code stays the same, so a saved link keeps working
+// The app's host takes friends two ways at once: over its hotspot, and over the internet by room code.
+const BOTH = HOST && !ONLINE && !!(window.Android || Q.has('net'));
+const WEB = 'https://josiah05230.github.io/floatie-updates/';
+if (ONLINE && HOST || BOTH) {                       // your own code stays the same, so a saved link keeps working
   try { ROOM = localStorage.getItem('ff.room') || newCode(); localStorage.setItem('ff.room', ROOM); } catch { ROOM = newCode(); }
 }
 const store = {
@@ -82,8 +85,8 @@ $('name').value = store.get('name', '');
 let race = null;
 
 // ---------- network ----------
-let ws = null;
-const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+let ws = null, net = null;
+const send = m => { for (const s of [ws, net]) if (s && s.readyState === 1) s.send(JSON.stringify(m)); };
 const toHost = m => HOST ? hostGot('host', m) : send(m);
 const toAll = m => { if (HOST) { send({ to: null, m }); clientGot(m); } };
 const toOne = (id, m) => id === 'host' ? clientGot(m) : send({ to: id, m });
@@ -102,6 +105,10 @@ function connect() {
     if (d.gone) hostGone(d.gone); else hostGot(d.from, d.m);
   };
   if (HOST) hello();
+}
+if (BOTH) {
+  net = onlineSocket(true, ROOM);
+  net.onmessage = e => { const d = JSON.parse(e.data); if (d.gone) hostGone(d.gone); else hostGot(d.from, d.m); };
 }
 // A key kept on each phone, so wins follow the player even if the name changes.
 const key = store.get('key', null) || Math.random().toString(36).slice(2, 12);
@@ -534,6 +541,8 @@ function drawLobby() {
     c.append(o.name);
     p.append(c);
   }
+  // The app must not reload for an update while friends are here.
+  if (HOST && window.Android && Android.busy) Android.busy(lobby.players.length > 1);
   $('bots').textContent = lobby.bots ? 'Bots on' : 'Bots off';
   $('bots').classList.toggle('on', lobby.bots);
   if (!HOST) $('msg').textContent = lobby.racing ? 'Race running, you are in the next one' : 'Waiting for the host to start';
@@ -571,6 +580,8 @@ function drawSettings() {
     $('rings').append(b);
   }
   $('raceSet').style.display = HOST ? '' : 'none';
+  $('appSet').style.display = window.Android && Android.check ? '' : 'none';
+  if (window.Android && Android.version) $('ver').textContent = 'App ' + Android.version();
 }
 function setCfg(k, v) {
   cfg[k] = v;
@@ -583,6 +594,15 @@ $('vol').onchange = () => { SOUND.start(); SOUND.play('boost'); };
 $('gear').onclick = () => { drawSettings(); $('settings').classList.add('on'); };
 $('set-close').onclick = () => $('settings').classList.remove('on');
 $('defaults').onclick = () => { Object.assign(cfg, DEFAULTS); setCfg('steer', cfg.steer); hello(); };
+// The app answers a check with what happened to the game files, and whether there is a newer app.
+$('check').onclick = () => { $('upd').textContent = 'Checking...'; $('get').hidden = true; Android.check(); };
+window.onUpdate = u => {
+  $('upd').textContent = u.game === 'offline' ? 'No internet, could not check.'
+    : u.game === 'waiting' ? 'Game update ready. It starts next time you open the app.'
+    : u.app ? 'A new app version is out.' : 'You are up to date.';
+  $('get').hidden = !u.app;
+};
+$('get').onclick = () => Android.download();
 applyCfg();
 $('again').onclick = () => show('menu');
 $('hostRow').hidden = $('start').hidden = !HOST;
@@ -611,10 +631,27 @@ window.onInvite = info => {                 // called by the app
 $('invite-btn').onclick = () => {
   $('invite').classList.add('on');
   if (ONLINE) return window.onInvite({ url: location.origin + location.pathname + '?room=' + ROOM, code: ROOM, error: ws.online ? '' : 'Not connected to the join server yet. Check your internet.' });
+  if (BOTH) return chooseInvite();
+  hotspot();
+};
+function hotspot() {
   $('inv').textContent = 'Starting the hotspot...';
   if (window.Android) Android.invite();
   else window.onInvite({ url: location.origin + '/' });
-};
+}
+// Asked first, because starting the hotspot can drop the WiFi an internet game would use.
+function chooseInvite() {
+  const box = $('inv');
+  box.textContent = '';
+  box.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:10px';
+  const button = (text, go) => box.append(Object.assign(document.createElement('button'), { className: 'go', textContent: text, onclick: go }));
+  button('Over the internet', () => {
+    const url = WEB + '?room=' + ROOM;
+    window.onInvite({ url, code: ROOM, error: net.online ? '' : 'Not connected to the join server. Check your internet.' });
+    if (window.Android && Android.share) button('Send the link', () => Android.share('Race me in Floatie Frenzy: ' + url));
+  });
+  button('Hotspot, no internet', hotspot);
+}
 $('join').hidden = !(window.Android && Android.join);
 $('join').onclick = () => { $('msg').textContent = 'Looking for the game...'; Android.join(); };
 window.onJoinFail = () => { $('msg').textContent = "No game found. Join the host's hotspot in WiFi settings first, then try again."; };
