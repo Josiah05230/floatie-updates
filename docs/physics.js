@@ -1,0 +1,137 @@
+// How a floatie moves. Used for your own racer and, on the host, for the bots.
+'use strict';
+const GRAV = 24, AIR_GRAV = 18, HOP_EVERY = 4, STEER = 22;   // floatier in the air than on the slide, so shortcuts are reachable
+
+function launch(T, car, kick) {
+  const F = T.at(car.s), a = car.a, p = T.surface(car.s, a, .3);
+  // Speed along the slide, plus the sideways swing you had on the wall, plus the hop.
+  const side = F.right.clone().multiplyScalar(Math.cos(a)).addScaledVector(F.up, Math.sin(a));
+  const vel = F.fwd.clone().multiplyScalar(car.v).addScaledVector(side, car.va * HALF);
+  vel.y += kick;
+  car.air = { p, vel, from: car.s, t: 0 };
+}
+
+// One slice of flight. Returns 'fly', 'splash' or the spot landed on.
+function airStep(T, air, input, dt) {
+  const v = air.vel, flat = Math.hypot(v.x, v.z) || 1;
+  // Steering in the air pushes and settles exactly like steering on the slide.
+  air.lat = ((air.lat || 0) + input.steer * STEER * HALF * dt) * Math.pow(.12, dt);
+  air.p.x += -v.z / flat * air.lat * dt;
+  air.p.z += v.x / flat * air.lat * dt;
+  v.y -= AIR_GRAV * (input.dive ? 2.8 : 1) * dt;
+  const drag = 1 - (input.dive ? .35 : .06) * dt;
+  v.x *= drag; v.z *= drag;
+  air.p.addScaledVector(v, dt);
+  air.t += dt;
+  if (air.t > .25 && v.y < 0) { const hit = T.landing(air.p); if (hit) return hit; }
+  return air.t > 6 || air.p.y < T.minY - 12 ? 'splash' : 'fly';
+}
+
+// Where you would come down if you carried on like this.
+function predict(T, air, input) {
+  const ghost = { p: air.p.clone(), vel: air.vel.clone(), from: air.from, t: air.t, lat: air.lat };
+  for (let i = 0; i < 180; i++) {
+    const r = airStep(T, ghost, input, 1 / 30);
+    if (r !== 'fly') return r === 'splash' ? null : { ...r, p: ghost.p };
+  }
+  return null;
+}
+
+function step(T, car, input, dt, others, skill = 1) {
+  car.boost = Math.max(0, car.boost - dt);
+  car.cool = Math.max(0, car.cool - dt);
+  car.stun = Math.max(0, car.stun - dt);
+  car.event = null;
+  if (car.air) {
+    for (let i = 0; i < 3 && car.air; i++) {
+      const r = airStep(T, car.air, input, dt / 3);
+      if (r === 'fly') continue;
+      const from = car.air.from, vel = car.air.vel, flat = Math.hypot(vel.x, vel.z) || 1;
+      const vx = vel.x;
+      vel.x += -vel.z / flat * car.air.lat; vel.z += vx / flat * car.air.lat;
+      if (r === 'splash') {                          // missed: back to where you left, slowly
+        Object.assign(car, { air: null, s: from, a: 0, va: 0, v: 7, stun: .6, event: 'splash' });
+      } else {
+        const F = T.at(r.s);
+        const along = vel.dot(F.fwd), hard = Math.max(0, -vel.dot(F.up) - 26);
+        car.s = r.s; car.a = r.a;
+        car.v = Math.max(10, Math.min(55, along - hard * .5));      // land facing downhill to keep speed
+        car.va = Math.max(-2.5, Math.min(2.5, vel.dot(F.right) / HALF * .4));
+        car.air = null;
+        car.event = r.s - from > 60 ? 'snipe' : 'land';
+        if (car.event === 'snipe') { car.boost = 1.8; car.gained = Math.round(r.s - from); }
+      }
+    }
+    return;
+  }
+  const F = T.at(car.s), rim = F.tube ? TUBE_RIM : RIM;
+  // Downhill pull against water drag; a tucked line down the middle is quickest.
+  let push = GRAV * F.slope * 1.35 + 3 - car.v * car.v * .0068 * (1 + Math.abs(car.a) * .12) / (skill * skill);
+  if (car.boost) push += 22;
+  for (const o of others) {
+    if (o === car || o.air || o.flying) continue;
+    const ds = o.s - car.s, da = car.a - o.a;
+    if (ds > 1.6 && ds < 14 && Math.abs(da) < .3) push += 2.5;                 // slipstream
+    if (Math.abs(ds) < 1.5 && Math.abs(da) < .32) {                            // bump
+      car.va += (Math.sign(da) || (car.id < o.id ? 1 : -1)) * 14 * dt;
+      push += (ds > 0 ? -1 : 1) * 16;
+      if (!car.stun) { car.stun = .3; car.event = 'bump'; }
+    }
+  }
+  car.v = Math.max(5, Math.min(58, car.v + push * dt));
+  // Bends throw you up the wall, gravity swings you back.
+  car.va += (input.steer * STEER - F.curve * car.v * car.v * .17 * Math.cos(car.a) - 9 * Math.sin(car.a)) * dt;
+  car.va *= Math.pow(.12, dt);
+  car.a += car.va * dt;
+  const was = car.s;
+  car.s += car.v * dt;
+
+  if (input.jump && !car.cool && !F.tube && car.s < T.length - 50) {
+    car.cool = HOP_EVERY; car.event = 'hop';
+    return launch(T, car, 12);
+  }
+  if (Math.abs(car.a) > rim) {
+    if (!F.tube && car.va * Math.sign(car.a) > 1.7 && car.s < T.length - 60) { car.event = 'hop'; return launch(T, car, 7); }
+    car.a = Math.sign(car.a) * rim; car.va *= -.35;
+  }
+  T.ramps.forEach(s => { if (!car.air && was <= s && car.s > s && Math.abs(car.a) < .65) { car.event = 'hop'; launch(T, car, 14); } });
+  T.boosts.forEach((b, i) => {
+    if (!car.hit.has(i) && was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .42) {
+      car.hit.add(i); car.boost = 1.5; car.cool = 0; car.event = 'boost';
+    }
+  });
+  T.buoys.forEach(b => {
+    if (was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < .27) {
+      car.v *= .6; car.va += (Math.sign(car.a - b.a) || 1) * 2.2; car.stun = .4; car.event = 'bump';
+    }
+  });
+}
+
+function botDrive(T, car, bot, dt) {
+  const input = { steer: 0, jump: false, dive: false };
+  const clamp = x => Math.max(-1, Math.min(1, x));
+  bot.t -= dt;
+  if (car.air) {
+    // Dive once diving would still come down somewhere further on.
+    const p = predict(T, car.air, { steer: 0, dive: true });
+    input.dive = !!p && p.s > car.air.from + 40;
+    return input;
+  }
+  if (bot.t <= 0) {
+    const ring = T.boosts.find(b => b.s > car.s + 4 && b.s < car.s + 35);
+    bot.aim = ring && Math.random() < bot.skill - .25 ? ring.a : (Math.random() - .5) * 1.1;
+    bot.t = .4 + Math.random();
+    // Now and then a bot spots a shortcut and goes for it.
+    if (!car.cool && Math.random() < .35) {
+      const F = T.at(car.s);
+      const vel = F.fwd.clone().multiplyScalar(car.v);
+      vel.y += 12;
+      const p = !F.tube && predict(T, { p: T.surface(car.s, car.a, .3), vel, from: car.s, t: 0 }, { steer: 0, dive: false });
+      input.jump = !!p && p.s - car.s > 70;
+    }
+  }
+  const buoy = T.buoys.find(b => b.s > car.s && b.s < car.s + 18 && Math.abs(b.a - bot.aim) < .35);
+  if (buoy && bot.skill > .85) bot.aim = buoy.a > 0 ? buoy.a - .6 : buoy.a + .6;
+  input.steer = clamp((bot.aim - car.a) * 3 - car.va * .5);
+  return input;
+}

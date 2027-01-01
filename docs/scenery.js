@@ -1,0 +1,366 @@
+// Everything you see of a race course: slide, water, and the world round it. Nothing here changes the physics.
+'use strict';
+
+// Soft round shadow and foam trail that every floatie drags along.
+function canvasTexture(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const FX_MESH = (() => {
+  let shadow, wake;
+  const flat = (geo, map, opacity) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, transparent: true, opacity, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.renderOrder = 2;
+    return m;
+  };
+  return {
+    shadow() {
+      shadow ||= canvasTexture(64, 64, g => {
+        const f = g.createRadialGradient(32, 32, 6, 32, 32, 32);
+        f.addColorStop(0, 'rgba(0,30,60,.75)'); f.addColorStop(1, 'rgba(0,30,60,0)');
+        g.fillStyle = f; g.fillRect(0, 0, 64, 64);
+      });
+      const m = flat(new THREE.PlaneGeometry(2.3, 2.3), shadow, .8);
+      m.position.y = .22;
+      return m;
+    },
+    wake() {
+      wake ||= canvasTexture(64, 256, g => {
+        for (let i = 0; i < 260; i++) {
+          const y = Math.random() ** 1.6 * 256, side = i % 2 ? 1 : -1;
+          g.fillStyle = `rgba(255,255,255,${(1 - y / 256) * .8})`;
+          g.beginPath();
+          g.arc(32 + side * (9 + y / 14) + (Math.random() - .5) * 9, y, 1.5 + Math.random() * 4 * (1 - y / 300), 0, 7);
+          g.fill();
+        }
+      });
+      const m = flat(new THREE.PlaneGeometry(2.6, 6), wake, .95);
+      m.position.set(0, .27, 3.4);     // behind the floatie (racers face -z)
+      return m;
+    },
+  };
+})();
+
+// The slide paint job, drawn once: across is wall to wall, down is 24 m of slide.
+function slideTexture(theme) {
+  const W = 256, H = 512, hex = c => '#' + c.toString(16).padStart(6, '0');
+  const [c1, c2, c3] = theme.colors.map(hex);
+  const t = canvasTexture(W, H, g => {
+    const rect = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    rect(c1, 0, 0, W, H);
+    if (theme.pattern === 'rainbow') for (let y = 0; y < H; y += 4) rect(`hsl(${y / H * 360},88%,60%)`, 0, y, W, 5);
+    else if (theme.pattern === 'swirl') for (let y = -H; y < H * 2; y += 128) {
+      g.fillStyle = c2; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y + 128); g.lineTo(W, y + 192); g.lineTo(0, y + 64); g.fill();
+    } else if (theme.pattern === 'dots') {
+      for (let y = 32; y < H; y += 64) for (let x = (y % 128 ? 32 : 64); x < W; x += 64) { g.fillStyle = c2; g.beginPath(); g.ellipse(x, y, 7, 11, .3, 0, 7); g.fill(); }
+      rect(c3, 0, 0, 34, H); rect(c3, W - 34, 0, 34, H); rect('#f4fff0', 34, 0, 8, H); rect('#f4fff0', W - 42, 0, 8, H);
+    } else if (theme.pattern === 'checker') for (let y = 0; y < 16; y++) for (let x = y % 2; x < 8; x += 2) rect(c2, x * 32, y * 32, 32, 32);
+    else {
+      for (let y = 0; y < H; y += 128) { rect(c2, 0, y, W, 64); rect('rgba(255,255,255,.55)', 0, y + 64, W, 4); }
+      rect(c3, 30, 0, 14, H); rect(c3, W - 44, 0, 14, H);
+    }
+    // Moulded panel seams and a darker, wetter middle.
+    for (let y = 0; y < H; y += 128) { rect('rgba(0,0,0,.22)', 0, y, W, 3); rect('rgba(255,255,255,.35)', 0, y + 3, W, 3); }
+    const shade = g.createLinearGradient(0, 0, W, 0);
+    shade.addColorStop(0, 'rgba(255,255,255,.28)'); shade.addColorStop(.5, 'rgba(0,30,70,.22)'); shade.addColorStop(1, 'rgba(255,255,255,.28)');
+    g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  });
+  t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+const NOISE_GLSL = `
+  float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+  float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`;
+
+function buildScene(T, time, theme, sky) {
+  const { N, pts, length, ramps, boosts, buoys, at, surface, rand, minY } = T;
+  const group = new THREE.Group(), owned = [];
+  const own = x => { owned.push(x); return x; };
+  group.userData.dispose = () => owned.forEach(x => x.dispose());
+  const linear = (hex, k = 1) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace).multiplyScalar(k);
+  const white = new THREE.Color(0xffffff), accent = new THREE.Color(theme.colors[2] === 0xffffff ? theme.colors[0] : theme.colors[2]);
+  const shiny = (opts = {}) => own(new THREE.MeshStandardMaterial({ roughness: .32, metalness: .05, envMapIntensity: .55, ...opts }));
+  const matte = c => own(new THREE.MeshLambertMaterial({ color: c }));
+  const add = (geo, mat) => { own(geo); const m = new THREE.Mesh(geo, mat); group.add(m); return m; };
+
+  // A sheet swept down the slide: radius(a) sets its shape round the pipe.
+  function sheet(from, to, a0, a1, seg, lift, { uv, color, sa } = {}) {
+    const pos = [], uvs = [], col = [], extra = [], idx = [];
+    for (let i = from; i <= to; i++) for (let j = 0; j <= seg; j++) {
+      const a = a0 + (a1 - a0) * j / seg, v = surface(i * STEP, a, lift);
+      pos.push(v.x, v.y, v.z);
+      if (uv) uvs.push(j / seg, i * STEP / 24);
+      if (color) { const c = color(i, j); col.push(c.r, c.g, c.b); }
+      if (sa) extra.push(i * STEP, a);
+    }
+    for (let i = 0; i < to - from; i++) for (let j = 0; j < seg; j++) {
+      const a = i * (seg + 1) + j, b = a + 1, c = a + seg + 1, d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    if (color) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    if (sa) g.setAttribute('sa', new THREE.Float32BufferAttribute(extra, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // The fat rounded lip along the top of each wall.
+  function lip(from, to, side) {
+    const round = 8, pos = [], col = [], idx = [];
+    for (let i = from; i <= to; i++) {
+      const F = at(i * STEP), centre = surface(i * STEP, side * RIM, -.12);
+      const c = (i >> 1) % 2 ? white : accent;
+      for (let j = 0; j <= round; j++) {
+        const t = j / round * Math.PI * 2, v = centre.clone().addScaledVector(F.right, Math.cos(t) * .34).addScaledVector(F.up, Math.sin(t) * .34);
+        pos.push(v.x, v.y, v.z);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (let i = 0; i < to - from; i++) for (let j = 0; j < round; j++) {
+      const a = i * (round + 1) + j, b = a + 1, c = a + round + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // Water: a see-through sheet with ripples, foam running downhill and the sun glinting off it.
+  const water = own(new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { tint: { value: new THREE.Color() }, skyc: { value: new THREE.Color() } }]),
+    vertexShader: `attribute vec2 sa; uniform float uTime; varying vec2 vSA; varying vec3 vW;
+      #include <fog_pars_vertex>
+      void main() {
+        vSA = sa;
+        vec3 p = position;
+        p.y += sin(sa.x * 1.3 - uTime * 9. + sa.y * 5.) * .09 + sin(sa.x * .6 - uTime * 6. - sa.y * 9.) * .07;
+        vW = (modelMatrix * vec4(p, 1.)).xyz;
+        vec4 mvPosition = viewMatrix * vec4(vW, 1.);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform float uTime; uniform vec3 tint, skyc; varying vec2 vSA; varying vec3 vW;
+      #include <fog_pars_fragment>
+      ${NOISE_GLSL}
+      void main() {
+        vec2 q = vec2(vSA.x * .55 - uTime * 7., vSA.y * 5.);
+        float n = noise(q), m = noise(q * 2.7 + vec2(-uTime * 5., 3.));
+        vec3 nor = normalize(vec3((n - .5) * .9, 1., (m - .5) * .9)), eye = normalize(cameraPosition - vW);
+        float fres = pow(1. - clamp(dot(nor, eye), 0., 1.), 3.);
+        float glint = pow(max(dot(reflect(-normalize(vec3(.35, .65, -.4)), nor), eye), 0.), 40.);
+        float streak = smoothstep(.62, .9, noise(vec2(vSA.x * .22 - uTime * 5., vSA.y * 14.)) * .65 + m * .5);
+        float edge = smoothstep(.6, .84, abs(vSA.y) + (n - .5) * .22);
+        vec3 c = mix(tint * .72, tint * 1.25, n);
+        c = mix(c, skyc, fres * .65);
+        c = mix(c, vec3(1.), clamp(streak * .85 + edge * .85, 0., 1.)) + glint * .9;
+        gl_FragColor = vec4(c, clamp(.58 + fres * .3 + streak * .3 + edge * .3 + glint, 0., .96));
+        #include <fog_fragment>
+      }`,
+  }));
+  water.uniforms.uTime = time;
+  water.uniforms.tint.value.copy(linear(theme.water || 0x2fc0ff));
+  water.uniforms.skyc.value.copy(linear(sky.low));
+
+  const paint = shiny({ map: own(slideTexture(theme)), side: THREE.DoubleSide });
+  const shell = shiny({ color: new THREE.Color(theme.colors[0]).multiplyScalar(.6), side: THREE.DoubleSide, roughness: .5 });
+  const trim = shiny({ vertexColors: true, roughness: .25 });
+  const glass = own(new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.colors[0]).lerp(white, .45), transparent: true, opacity: .3, roughness: .05, side: THREE.DoubleSide, depthWrite: false }));
+  const hoops = [];
+  for (let i = 0; i < N;) {
+    let j = i + 1;
+    while (j < N && pts[j].tube === pts[i].tube && j - i < 40) j++;
+    add(sheet(i, j, -RIM, RIM, 20, 0, { uv: true }), paint);
+    add(sheet(i, j, -RIM, RIM, 10, -.4), shell);
+    add(lip(i, j, -1), trim);
+    add(lip(i, j, 1), trim);
+    if (pts[i].tube) {
+      add(sheet(i, j, RIM, Math.PI * 2 - RIM, 20, 0), glass).renderOrder = 3;
+      for (let k = i; k <= j; k += 3) hoops.push(k * STEP);
+    }
+    add(sheet(i, j, -.88, .88, 12, .22, { sa: true }), water).renderOrder = 1;
+    i = j;
+  }
+
+  const dummy = new THREE.Object3D();
+  const many = (geo, mat, list, setup, colorOf) => {
+    if (!list.length) return null;
+    own(geo);
+    const m = new THREE.InstancedMesh(geo, mat, list.length);
+    const c = new THREE.Color();
+    list.forEach((item, i) => {
+      dummy.position.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
+      setup(dummy, item, i);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+      if (colorOf) m.setColorAt(i, c.set(colorOf(item, i)));
+    });
+    m.frustumCulled = false;
+    own(m);
+    group.add(m);
+    return m;
+  };
+  const PARTY = [0xff5c8a, 0xffd23f, 0x4cc38a, 0x4cc3e0, 0x9b6bff, 0xff8a3d];
+  const forward = s => at(s).fwd;
+  const facing = lift => (d, item) => { d.position.copy(surface(item.s, item.a, lift)); d.lookAt(d.position.clone().add(forward(item.s))); };
+
+  // Tube ribs, boost rings, buoys, ramps.
+  many(new THREE.TorusGeometry(HALF + .05, .22, 8, 40), shiny({ color: accent }), hoops, (d, s) => { d.position.copy(surface(s, Math.PI, HALF)); d.lookAt(d.position.clone().add(forward(s))); });
+  many(new THREE.TorusGeometry(1.25, .22, 12, 32), own(new THREE.MeshBasicMaterial({ color: 0xffe95c })), boosts, facing(1.3));
+  many(new THREE.TorusGeometry(1.25, .55, 8, 32), own(new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: .3, depthWrite: false })), boosts, facing(1.3));
+  many(new THREE.SphereGeometry(.8, 20, 14), shiny({ color: 0xff4040 }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, .7)));
+  many(new THREE.TorusGeometry(.8, .24, 10, 24), shiny(), buoys, (d, b) => { d.position.copy(surface(b.s, b.a, .7)); d.rotation.x = Math.PI / 2; });
+  many(new THREE.ConeGeometry(.25, .7, 10), shiny({ color: 0xffd23f }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, 1.7)));
+  const wedges = [];
+  for (const s of ramps) for (let k = -3; k <= 3; k++) wedges.push({ s, a: k * .19, k });
+  many(new THREE.BoxGeometry(.9, .24, 4.5), shiny(), wedges, (d, w) => {
+    d.position.copy(surface(w.s - 2, w.a, .7));
+    d.lookAt(d.position.clone().add(forward(w.s)));
+    d.rotateZ(w.a); d.rotateX(-.3);
+  }, w => w.k & 1 ? 0x20242c : 0xffd23f);
+
+  // Bunting on poles along the open slide, so the speed shows.
+  const poles = [];
+  for (let i = 4; i < N - 4; i += 5) if (!pts[i].tube) for (const side of [-1, 1]) poles.push({ s: i * STEP, side, i });
+  const post = p => surface(p.s, p.side * RIM, -.1).addScaledVector(at(p.s).right, p.side * .35);
+  many(new THREE.CylinderGeometry(.07, .09, 2.4, 6), shiny({ color: 0xf2f4f8 }), poles, (d, p) => { d.position.copy(post(p)); d.position.y += 1.2; });
+  const flag = new THREE.ConeGeometry(.42, 1.1, 3);
+  flag.rotateZ(-Math.PI / 2); flag.scale(1, 1, .12);
+  many(flag, own(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })), poles,
+    (d, p) => { d.position.copy(post(p)); d.position.y += 2.15; d.lookAt(d.position.clone().add(at(p.s).right)); d.position.addScaledVector(forward(p.s), -.5); },
+    (p, n) => PARTY[(p.i / 5 + n) % PARTY.length | 0]);
+
+  // Supports.
+  const ground = minY - 30;
+  const legs = pts.map((q, i) => ({ q, i })).filter(o => o.i % 12 === 6);
+  many(new THREE.CylinderGeometry(.45, .75, 1, 10), shiny({ color: 0xeef3f7, roughness: .5 }), legs, (d, { q }) => {
+    const h = Math.min(60, q.p.y - ground);
+    d.position.set(q.p.x, q.p.y - h / 2 - .8, q.p.z);
+    d.scale.set(1, h, 1);
+  });
+  many(new THREE.TorusGeometry(.75, .18, 8, 16), shiny({ color: accent }), legs, (d, { q }) => { d.position.set(q.p.x, q.p.y - 6, q.p.z); d.rotation.x = Math.PI / 2; });
+
+  // Toys and islands floating beside the course, never in the way of it.
+  const spotsBy = [[], [], [], []];
+  for (let i = 9, n = 0; i < N; i += 9) {
+    const q = pts[i], side = rand() < .5 ? -1 : 1, off = 17 + rand() * 26;
+    const p = q.p.clone().addScaledVector(q.right, side * off);
+    p.y += rand() * 18 - 12;
+    if (pts.some(o => o.p.distanceToSquared(p) < 190)) continue;
+    spotsBy[n++ % 4].push({ p, r: 2.6 + rand() * 2.4, turn: rand() * 7 });
+  }
+  const [isles, airships, ducks, balls] = spotsBy;
+  const put = (dy, sx, sy = sx, sz = sx) => (d, o) => { d.position.copy(o.p); d.position.y += dy * o.r; d.scale.set(sx * o.r, sy * o.r, sz * o.r); };
+  const sandy = shiny({ color: 0xf6d98f, roughness: .9 }), leaf = matte(0x2fbf62), trunk = matte(0xa6713d);
+  many(new THREE.CylinderGeometry(1, .85, .35, 20), sandy, isles, put(0, 1.4));
+  many(new THREE.ConeGeometry(.85, 1.5, 12), matte(0x9b7653), isles, (d, o) => { put(-.9, 1.4)(d, o); d.rotation.x = Math.PI; });
+  many(new THREE.CylinderGeometry(.08, .15, 1.6, 8), trunk, isles, put(.9, 1.2));
+  const frond = new THREE.SphereGeometry(1, 12, 6);
+  frond.scale(1, .1, .3); frond.translate(.8, 0, 0);
+  for (let k = 0; k < 5; k++) many(frond.clone(), leaf, isles, (d, o) => { put(1.9, .95)(d, o); d.rotation.set(0, o.turn + k * 1.26, -.3, 'YXZ'); });
+  many(new THREE.SphereGeometry(1, 24, 18), shiny(), airships, put(1.2, 1, 1.15, 1), (o, i) => PARTY[i % 6]);
+  many(new THREE.TorusGeometry(1, .09, 8, 32), shiny(), airships, (d, o) => { put(1.2, 1.01)(d, o); d.rotation.x = Math.PI / 2; });
+  for (const a of [0, Math.PI / 2]) many(new THREE.TorusGeometry(1, .07, 8, 40), shiny(), airships, (d, o) => { put(1.2, 1, 1.15, 1)(d, o); d.rotation.y = a + o.turn; });
+  many(new THREE.BoxGeometry(.45, .35, .45), trunk, airships, put(-.35, 1));
+  const yellow = shiny({ color: 0xffd42a, roughness: .25 });
+  many(new THREE.SphereGeometry(1, 24, 18), yellow, ducks, put(0, 1.2, .8, 1.4));
+  many(new THREE.SphereGeometry(1, 24, 18), yellow, ducks, (d, o) => { put(1, .65)(d, o); d.position.x += Math.sin(o.turn) * o.r * .8; d.position.z += Math.cos(o.turn) * o.r * .8; });
+  many(new THREE.ConeGeometry(.35, .7, 12), shiny({ color: 0xff7b1c }), ducks, (d, o) => {
+    put(.95, 1)(d, o); d.position.x += Math.sin(o.turn) * o.r * 1.6; d.position.z += Math.cos(o.turn) * o.r * 1.6; d.rotation.set(Math.PI / 2, o.turn, 0, 'YXZ');
+  });
+  const ball = new THREE.SphereGeometry(1, 30, 20).toNonIndexed(), bc = [];
+  for (let i = 0; i < ball.attributes.position.count; i += 3) {
+    const x = [0, 1, 2].reduce((s, k) => s + ball.attributes.position.getX(i + k), 0), z = [0, 1, 2].reduce((s, k) => s + ball.attributes.position.getZ(i + k), 0);
+    const c = new THREE.Color([0xff4040, 0xffffff, 0x2f8fe0, 0xffffff, 0xffd23f, 0xffffff][(Math.atan2(z, x) / (Math.PI * 2) + .5) * 6 % 6 | 0]);
+    for (let k = 0; k < 3; k++) bc.push(c.r, c.g, c.b);
+  }
+  ball.setAttribute('color', new THREE.Float32BufferAttribute(bc, 3));
+  many(ball, trim, balls, put(0, .8));
+
+  // The sea far below, with ripples and sparkle.
+  const seaMat = own(new THREE.ShaderMaterial({
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { sea: { value: new THREE.Color() }, skyc: { value: new THREE.Color() } }]),
+    vertexShader: `varying vec3 vW;
+      #include <fog_pars_vertex>
+      void main() { vW = (modelMatrix * vec4(position, 1.)).xyz; vec4 mvPosition = viewMatrix * vec4(vW, 1.); gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform float uTime; uniform vec3 sea, skyc; varying vec3 vW;
+      #include <fog_pars_fragment>
+      ${NOISE_GLSL}
+      void main() {
+        vec2 p = vW.xz * .045;
+        float a = noise(p + uTime * .25), b = noise(p * 3.1 - uTime * .4);
+        vec3 c = mix(sea * .8, sea * 1.25, a);
+        c = mix(c, skyc, smoothstep(.55, .95, b) * .35);
+        c += smoothstep(.78, .95, noise(p * 9. + uTime) * b + .2) * .5;
+        gl_FragColor = vec4(c, 1.);
+        #include <fog_fragment>
+      }`,
+  }));
+  seaMat.uniforms.uTime = time;
+  seaMat.uniforms.sea.value.copy(linear(sky.sea));
+  seaMat.uniforms.skyc.value.copy(linear(sky.low));
+  const sea = add(new THREE.CircleGeometry(1700, 48), seaMat);
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.y = ground;
+
+  const spread = (n, r0, r1) => Array.from({ length: n }, () => {
+    const a = rand() * Math.PI * 2, d = r0 + rand() * (r1 - r0);
+    return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: 8 + rand() * 22, y: rand() };
+  });
+  const land = spread(55, 60, 600);
+  const at0 = (dy, sx, sy = sx, sz = sx) => (d, o) => { d.position.set(o.x, ground + dy * o.r, o.z); d.scale.set(sx * o.r, sy * o.r, sz * o.r); };
+  many(new THREE.CylinderGeometry(1, 1.3, .16, 20), sandy, land, at0(.05, 1));
+  many(new THREE.SphereGeometry(.8, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), matte(0x43b85c), land, at0(.1, 1, .7, 1));
+  many(new THREE.ConeGeometry(.22, .6, 8), matte(0x24884a), land, at0(.75, 1));
+  const peaks = spread(34, 850, 1150);
+  many(new THREE.ConeGeometry(1, 1, 7), matte(new THREE.Color(sky.sea).lerp(new THREE.Color(sky.top), .55)), peaks,
+    (d, o) => { d.position.set(o.x, ground + o.r * 3, o.z); d.scale.set(o.r * 7, o.r * 6, o.r * 7); });
+
+  // Puffy clouds at many heights.
+  const puffs = [];
+  for (const o of spread(55, 90, 900)) for (let k = 0; k < 5; k++)
+    puffs.push({ x: o.x + (k - 2) * o.r * .65, y: ground + 45 + o.y * (pts[0].p.y - ground) + (k === 2 ? o.r * .22 : 0), z: o.z + rand() * 6, r: o.r * (k === 2 ? .7 : .45 + rand() * .15) });
+  many(new THREE.SphereGeometry(1, 14, 10), own(new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(sky.low).multiplyScalar(.45), transparent: true, opacity: .93 })),
+    puffs, (d, o) => { d.position.set(o.x, o.y, o.z); d.scale.set(o.r, o.r * .62, o.r * .8); });
+
+  // Splash pool, and gates at the start and finish.
+  const end = at(length), pool = end.p.clone().addScaledVector(end.fwd, 27);
+  pool.y -= 2.5;
+  add(new THREE.CylinderGeometry(28, 28, 2, 48), shiny({ color: 0x35c8ff, roughness: .05 })).position.copy(pool);
+  add(new THREE.TorusGeometry(28.5, 2, 12, 64), shiny({ color: accent })).position.copy(pool).y += 1;
+  group.children.at(-1).rotation.x = Math.PI / 2;
+  for (const [s, color, text] of [[14, 0x4cc38a, 'FLOATIE FRENZY'], [length - 6, 0xff5c8a, 'FINISH']]) {
+    const F = at(s), arch = add(new THREE.TorusGeometry(HALF + .8, .55, 12, 48, Math.PI), shiny({ color }));
+    arch.position.copy(surface(s, 0, -.2)).addScaledVector(F.up, 1);
+    arch.lookAt(arch.position.clone().add(F.fwd));
+    const sign = add(new THREE.PlaneGeometry(9, 1.7), own(new THREE.MeshBasicMaterial({
+      side: THREE.DoubleSide,
+      map: own(canvasTexture(640, 120, (g, w, h) => {
+        g.fillStyle = '#15161a'; g.fillRect(0, 0, w, h);
+        for (let x = 0; x < w; x += 20) for (const y of [0, h - 20]) { g.fillStyle = (x / 20 + (y ? 1 : 0)) % 2 ? '#fff' : '#111'; g.fillRect(x, y, 20, 20); }
+        g.fillStyle = '#fff'; g.font = '900 56px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(text, w / 2, h / 2 + 2);
+      })),
+    })));
+    sign.position.copy(arch.position).addScaledVector(F.up, HALF + 2.2);
+    sign.lookAt(sign.position.clone().sub(F.fwd));
+  }
+  return group;
+}

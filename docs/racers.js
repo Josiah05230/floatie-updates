@@ -1,0 +1,84 @@
+// Original racers, built from simple shapes. wins = races you must win to unlock.
+'use strict';
+const RACERS = (() => {
+  const mats = {};
+  const mat = c => mats[c] || (mats[c] = new THREE.MeshStandardMaterial({ color: c, roughness: .34, envMapIntensity: .6 }));
+  const geo = {
+    ball: new THREE.SphereGeometry(1, 28, 20),
+    cone: new THREE.ConeGeometry(1, 1, 20),
+    cyl: new THREE.CylinderGeometry(1, 1, 1, 28),
+    box: new THREE.BoxGeometry(1, 1, 1),
+    ring: new THREE.TorusGeometry(1, .36, 16, 40),
+  };
+  // The inflatable: eight panels, every other one white.
+  const rings = {};
+  const striped = mat('#fff').clone();
+  striped.vertexColors = true; striped.roughness = .18;
+  function floatRing(color) {
+    if (rings[color]) return rings[color];
+    const g = new THREE.TorusGeometry(1, .4, 20, 64).toNonIndexed(), p = g.attributes.position, col = [];
+    const a = new THREE.Color(color), b = new THREE.Color(0xffffff);
+    for (let i = 0; i < p.count; i += 3) {
+      const x = p.getX(i) + p.getX(i + 1) + p.getX(i + 2), y = p.getY(i) + p.getY(i + 1) + p.getY(i + 2);
+      const c = ((Math.atan2(y, x) / (Math.PI * 2) + 1) * 8 | 0) % 2 ? b : a;
+      for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    return rings[color] = g;
+  }
+  function add(g, shape, color, pos, scale, rot) {
+    const m = new THREE.Mesh(geo[shape], mat(color));
+    m.position.set(...pos);
+    m.scale.set(...(Array.isArray(scale) ? scale : [scale, scale, scale]));
+    if (rot) m.rotation.set(...rot);
+    g.add(m);
+    return m;
+  }
+  // Models face -z (down the slide); the camera sits at +z behind them.
+  const eyes = (g, y, z, gap, r = .09) => [-1, 1].forEach(s => {
+    add(g, 'ball', 0xffffff, [s * gap, y, z], r * 1.25);
+    add(g, 'ball', 0x14161c, [s * gap, y, z - r * .9], r * .75);
+    add(g, 'ball', 0xffffff, [s * gap + r * .25, y + r * .3, z - r * 1.6], r * .22);
+    add(g, 'ball', 0xff8fa8, [s * (gap + r * 1.5), y - r * 1.5, z + .04], [r * .65, r * .4, r * .3]);
+  });
+  const critter = (g, body, head = body) => {
+    add(g, 'ball', body, [0, .55, 0], [.45, .5, .4]);
+    add(g, 'ball', head, [0, 1.2, -.05], .42);
+    [-1, 1].forEach(s => add(g, 'ball', body, [s * .52, .7, 0], [.12, .28, .12], [0, 0, s * .8]));
+    [-1, 1].forEach(s => add(g, 'ball', head, [s * .24, .55, -.68], [.14, .13, .2]));
+  };
+  const build = {
+    duck(g) { critter(g, 0xffd42a); add(g, 'cone', 0xff7b1c, [0, 1.12, -.52], [.18, .32, .1], [-1.57, 0, 0]); eyes(g, 1.35, -.38, .16); },
+    frog(g) { critter(g, 0x52c24a); [-1, 1].forEach(s => add(g, 'ball', 0x52c24a, [s * .22, 1.57, -.12], .18)); eyes(g, 1.61, -.28, .22, .11); add(g, 'box', 0x1d5b22, [0, 1.12, -.45], [.38, .05, .05]); },
+    penguin(g) { critter(g, 0x2b2f3a); add(g, 'ball', 0xffffff, [0, .55, -.14], [.33, .4, .3]); eyes(g, 1.3, -.4, .15); add(g, 'cone', 0xffa01c, [0, 1.13, -.52], [.11, .26, .11], [-1.57, 0, 0]); },
+    pig(g) { critter(g, 0xff9db5); add(g, 'cyl', 0xf4708f, [0, 1.13, -.46], [.17, .14, .17], [1.57, 0, 0]); [-1, 1].forEach(s => add(g, 'cone', 0xf4708f, [s * .27, 1.6, -.05], [.14, .25, .1], [0, 0, -s * .4])); eyes(g, 1.32, -.37, .17); },
+    corgi(g) { critter(g, 0xe08a35); add(g, 'ball', 0xfff3dd, [0, 1.1, -.35], [.24, .2, .22]); add(g, 'ball', 0x111111, [0, 1.17, -.57], .07); [-1, 1].forEach(s => add(g, 'cone', 0xe08a35, [s * .29, 1.63, 0], [.17, .45, .12], [0, 0, -s * .35])); eyes(g, 1.34, -.37, .16); },
+    toast(g) { add(g, 'box', 0xb9742e, [0, .9, 0], [1, 1, .28]); add(g, 'cyl', 0xb9742e, [0, 1.4, 0], [.55, .28, .3], [1.57, 0, 0]); add(g, 'box', 0xf6d698, [0, .92, -.02], [.84, .86, .28]); eyes(g, 1.08, -.17, .18); add(g, 'box', 0xffe95c, [0, 1.42, -.17], [.3, .2, .08], [0, 0, .25]); add(g, 'box', 0x6b3a12, [0, .82, -.17], [.22, .05, .02]); },
+    banana(g) { for (let i = -3; i <= 3; i++) add(g, 'ball', 0xffe135, [i * i * .035, 1 + i * .22, 0], .3 - Math.abs(i) * .03); add(g, 'ball', 0x5b3b12, [.3, 1.7, 0], .1); eyes(g, 1.2, -.27, .13); add(g, 'box', 0x111111, [0, 1.2, -.36], [.5, .07, .02]); },
+    octopus(g) { add(g, 'ball', 0xa462d8, [0, 1.05, 0], .6); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; add(g, 'ball', 0x8a48c0, [Math.cos(a) * .55, .42, Math.sin(a) * .55], [.17, .3, .17], [Math.sin(a) * .7, 0, -Math.cos(a) * .7]); } eyes(g, 1.15, -.52, .22, .15); },
+    unicorn(g) { critter(g, 0xf7f4ff); add(g, 'cone', 0xffcf3f, [0, 1.78, -.18], [.09, .5, .09], [-.25, 0, 0]); [0xff5c8a, 0xffb13d, 0x4cc3e0, 0x9b6bff].forEach((c, i) => add(g, 'ball', c, [0, 1.55 - i * .2, .3 + i * .05], .17)); eyes(g, 1.28, -.4, .16); },
+    teacat(g) { add(g, 'cyl', 0x7fd4e8, [0, .55, 0], [.6, .65, .6]); add(g, 'ring', 0x7fd4e8, [.68, .58, 0], [.2, .2, .35]); add(g, 'ball', 0x8d8f99, [0, 1.2, 0], .45); [-1, 1].forEach(s => add(g, 'cone', 0x8d8f99, [s * .27, 1.66, 0], [.16, .32, .14], [0, 0, -s * .25])); eyes(g, 1.28, -.4, .17, .11); add(g, 'ball', 0xff8fa8, [0, 1.12, -.45], .06); },
+    pickle(g) { add(g, 'ball', 0x6f9a2f, [0, 1.05, 0], [.4, .85, .4]); [[.25, 1.5], [-.3, .9], [.28, .7], [-.15, 1.7]].forEach(p => add(g, 'ball', 0x8fba45, [p[0], p[1], -.25], .08)); eyes(g, 1.35, -.38, .15, .11); add(g, 'cyl', 0x222222, [0, 1.9, 0], [.25, .3, .25]); add(g, 'cyl', 0x222222, [0, 1.76, 0], [.42, .05, .42]); },
+    cloud(g) { [[0, 1, 0, .5], [.42, .85, 0, .36], [-.42, .85, 0, .36], [.2, 1.35, 0, .34], [-.22, 1.3, 0, .36]].forEach(p => add(g, 'ball', 0xeaf6ff, [p[0], p[1], p[2]], p[3])); eyes(g, 1.1, -.47, .17); [0xff5c5c, 0xffd23f, 0x4cc38a].forEach((c, i) => add(g, 'ring', c, [0, .8, .25], [.85 - i * .11, .85 - i * .11, .2])); },
+  };
+  const list = [
+    ['duck', 'Quackers', 0, 0xff5c8a], ['frog', 'Ribbit', 0, 0xffb13d], ['penguin', 'Waddles', 0, 0x4cc3e0],
+    ['pig', 'Truffle', 1, 0x9b6bff], ['corgi', 'Biscuit', 2, 0x4cc38a], ['toast', 'Toasty', 3, 0xff5c5c],
+    ['banana', 'Cool Nana', 5, 0x4c8be0], ['octopus', 'Inky', 7, 0xffd23f], ['unicorn', 'Sparkle', 10, 0xff8fd0],
+    ['teacat', 'Teacup Cat', 12, 0xff7b1c], ['pickle', 'Sir Pickle', 15, 0xd0262e], ['cloud', 'Puff', 20, 0x7fd4e8],
+  ].map(([id, name, wins, ring]) => ({ id, name, wins, ring }));
+  const byId = Object.fromEntries(list.map(r => [r.id, r]));
+  function make(id, colour) {
+    const r = byId[id] || list[0];
+    const g = new THREE.Group();
+    build[r.id](g);
+    const ring = new THREE.Mesh(floatRing(colour ?? r.ring), striped);
+    ring.position.y = .36; ring.scale.set(.72, .72, .8); ring.rotation.x = Math.PI / 2;
+    g.add(ring);
+    add(g, 'cyl', 0xffffff, [.5, .62, .52], [.05, .12, .05], [.5, 0, -.5]);
+    return g;
+  }
+  // Ring colours a player can pick instead of the racer's own.
+  const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
+  return { list, byId, make, colours };
+})();

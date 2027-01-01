@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Floatie Frenzy</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#0B0B0D;color:#ECEEF1;font:600 16px system-ui,sans-serif;touch-action:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;gap:12px;padding:calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom))}
+.screen.on{display:flex}
+#menu::before{content:"";flex:0 0 27vh}
+#menu h1{position:absolute;top:calc(14px + env(safe-area-inset-top));left:0;right:0;font-size:42px;color:#fff;text-shadow:0 3px 0 #D0262E,0 6px 12px rgba(0,0,0,.45)}
+#quit{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));display:none;min-height:40px;padding:6px 16px;font-size:14px;background:rgba(11,11,13,.55)}
+#leaving{background:rgba(11,11,13,.6);justify-content:center;z-index:6}
+#leaving button{width:100%;max-width:300px}
+#speedfx{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .25s;background:repeating-conic-gradient(from 0deg at 50% 45%,rgba(255,255,255,.55) 0 .35deg,transparent .35deg 7deg);-webkit-mask-image:radial-gradient(ellipse at 50% 45%,transparent 45%,#000 85%)}
+button:disabled{opacity:.65}
+.panel{width:100%;max-width:440px;background:rgba(21,22,25,.93);border:1px solid #33363C;border-radius:16px;padding:12px}
+h1{font-size:34px;letter-spacing:-1px;text-align:center;text-shadow:0 3px 0 #000}
+input{width:100%;background:#1F2125;border:1px solid #33363C;border-radius:16px;color:#ECEEF1;font:inherit;font-size:20px;padding:12px;text-align:center;user-select:text;-webkit-user-select:text}
+button{background:#1F2125;border:1px solid #33363C;border-radius:16px;color:#ECEEF1;font:inherit;padding:12px;min-height:52px}
+button.go{background:#4CC38A;color:#0B0B0D;font-size:22px;width:100%;max-width:440px;border:0}
+button.on{border-color:#4CC38A}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;overflow-y:auto;max-height:34vh;touch-action:pan-y}
+.tile{position:relative;padding:4px;display:flex;flex-direction:column;align-items:center;font-size:12px;min-height:84px}
+.tile img{width:100%;aspect-ratio:1;object-fit:contain}
+.tile.sel{border:2px solid #D0262E}
+.tile.lock img{filter:brightness(0);opacity:.55}
+#players{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.chip{background:#1F2125;border:1px solid #33363C;border-radius:16px;padding:6px 10px;font-size:14px;display:flex;gap:6px;align-items:center}
+.chip img{width:28px;height:28px}
+.row{display:flex;gap:8px;width:100%;max-width:440px}
+.row>*{flex:1;min-width:0}
+.row[hidden]{display:none}
+svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
+#hud span{background:rgba(11,11,13,.5);border-radius:16px;padding:2px 14px;min-height:40px}
+#hud span:empty{visibility:hidden}
+#hud{position:fixed;left:0;right:0;top:calc(10px + env(safe-area-inset-top));display:none;justify-content:space-between;padding:0 14px;pointer-events:none;font-size:30px;text-shadow:0 2px 4px #000}
+#bar{position:fixed;right:10px;top:22%;height:56%;width:8px;border-radius:4px;background:rgba(0,0,0,.4);display:none}
+#bar i{position:absolute;width:16px;height:16px;left:-4px;margin-top:-8px;border-radius:8px;border:2px solid #fff}
+#big{position:fixed;left:0;right:0;top:28%;text-align:center;font-size:64px;text-shadow:0 4px 0 #000;pointer-events:none}
+#results ol{list-style:none;display:flex;flex-direction:column;gap:6px}
+#results li{display:flex;justify-content:space-between;background:#1F2125;border-radius:12px;padding:10px 12px}
+#results li.me{outline:2px solid #4CC38A}
+#jump{position:fixed;right:18px;bottom:calc(28px + env(safe-area-inset-bottom));display:none;width:var(--hop,96px);height:var(--hop,96px);border-radius:50%;border:3px solid #fff;font-size:22px;color:#fff;text-shadow:0 2px 3px #000;background:linear-gradient(to top,rgba(76,195,138,.9) var(--full,100%),rgba(11,11,13,.5) var(--full,100%))}
+#pop{position:fixed;left:0;right:0;top:18%;text-align:center;font-size:38px;text-shadow:0 3px 0 #000;pointer-events:none}
+.looks{display:flex;gap:6px;overflow-x:auto;touch-action:pan-x;width:100%}
+.look{flex:0 0 auto;min-width:84px;min-height:44px;padding:6px 10px;font-size:13px;text-shadow:0 1px 3px #000,0 0 3px #000}
+.look.sel{border:3px solid #D0262E}
+.look.lock{filter:grayscale(1) brightness(.55)}
+#menu{overflow-y:auto;touch-action:pan-y}
+#menu>*{flex-shrink:0}
+#start{position:sticky;bottom:0;box-shadow:0 0 0 12px rgba(11,11,13,.85)}
+#invite{background:rgba(11,11,13,.97);z-index:5;overflow-y:auto;touch-action:pan-y}
+.qr{background:#fff;padding:10px;border-radius:16px;width:min(60vw,240px)}
+.qr svg{width:100%;height:auto;display:block;fill:initial}
+.small{color:#9AA0A8;font-size:14px;text-align:center}
+#settings{background:rgba(11,11,13,.97);z-index:5;overflow-y:auto;touch-action:pan-y}
+#settings>*{flex-shrink:0}
+#settings>button{width:100%;max-width:440px}
+#set-close{position:sticky;bottom:0;box-shadow:0 0 0 12px rgba(11,11,13,.9)}
+.set{display:flex;flex-direction:column;gap:8px}
+.set h2{font-size:18px}
+.set label{display:flex;justify-content:space-between;color:#9AA0A8;font-size:14px}
+.set output{color:#ECEEF1}
+input[type=range]{-webkit-appearance:none;appearance:none;background:none;border:0;padding:0;height:36px;touch-action:none}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(to right,#4CC38A var(--at,50%),#33363C var(--at,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-11px;border-radius:15px;background:#fff;border:3px solid #4CC38A}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;min-height:44px;padding:8px;min-width:0}
+.seg button.sel{border:2px solid #4CC38A}
+#rings{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+#rings button{min-height:44px;padding:0;font-size:12px}
+#rings button.sel{border:4px solid #fff}
+#jump.left{right:auto;left:18px}
+#msg{color:#E0AC3A;text-align:center;min-height:20px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="screen on" id="menu">
+  <h1>Floatie Frenzy</h1>
+  <div class="panel"><input id="name" maxlength="12" placeholder="Your name"></div>
+  <div class="panel"><div id="grid"></div></div>
+  <div class="panel"><div class="looks" id="slides"></div><div class="looks" id="skys" style="margin-top:6px"></div></div>
+  <div class="panel" id="lobby"><div id="players"></div></div>
+  <div id="msg">Connecting...</div>
+  <div class="row"><button id="gear">Settings</button></div>
+  <div class="row" id="hostRow" hidden>
+    <button id="invite-btn">Invite</button>
+    <button id="join" hidden>Join a game</button>
+    <button id="bots">Bots on</button>
+  </div>
+  <div class="row" id="codeRow" hidden><input id="code" maxlength="5" placeholder="Friend's code" autocapitalize="characters" autocomplete="off"><button id="code-go">Join friend</button></div>
+  <button class="go" id="start" hidden>Race!</button>
+</div>
+
+<div id="speedfx"></div>
+<div id="hud"><span id="place"></span><span id="speed"></span></div>
+<div id="bar"></div>
+<div id="big"></div>
+<div id="pop"></div>
+<button id="jump">HOP</button>
+<button id="quit">Leave</button>
+<div class="screen" id="leaving">
+  <div class="panel" style="text-align:center">Leave this race?</div>
+  <button id="leave">Leave race</button>
+  <button class="go" id="stay" style="max-width:300px">Keep racing</button>
+</div>
+
+<div class="screen" id="results">
+  <h1 id="rtitle">Results</h1>
+  <div class="panel"><ol id="rlist"></ol></div>
+  <div id="rnew" class="small"></div>
+  <button class="go" id="again">Continue</button>
+</div>
+
+<div class="screen" id="settings">
+  <div class="panel set">
+    <h2>Controls</h2>
+    <label>Steering <output id="o-steer"></output></label><input type="range" id="steer" min="50" max="250" step="10">
+    <label>Hop button size <output id="o-hop"></output></label><input type="range" id="hop" min="72" max="144" step="8">
+    <label>Hop button side</label><div class="seg" id="side"></div>
+  </div>
+  <div class="panel set">
+    <h2>Camera and sound</h2>
+    <label>Camera distance <output id="o-dist"></output></label><input type="range" id="dist" min="60" max="170" step="10">
+    <label>Camera height <output id="o-height"></output></label><input type="range" id="height" min="50" max="180" step="10">
+    <label>Volume <output id="o-vol"></output></label><input type="range" id="vol" min="0" max="100" step="5">
+    <label>Graphics</label><div class="seg" id="gfx"></div>
+  </div>
+  <div class="panel set">
+    <h2>Floatie colour</h2>
+    <div id="rings"></div>
+  </div>
+  <div class="panel set" id="raceSet">
+    <h2>Your races</h2>
+    <label>Racers (bots fill in) <output id="o-field"></output></label><input type="range" id="field" min="2" max="12" step="1">
+    <label>Bot skill</label><div class="seg" id="skill"></div>
+    <label>Slide length</label><div class="seg" id="len"></div>
+  </div>
+  <button id="defaults">Reset to normal</button>
+  <button class="go" id="set-close">Done</button>
+</div>
+
+<div class="screen" id="invite">
+  <div id="inv"></div>
+  <button class="go" id="inv-close">Done</button>
+</div>
+
+<script src="three.min.js"></script>
+<script src="qrcode.js"></script>
+<script src="racers.js"></script>
+<script src="themes.js"></script>
+<script src="scenery.js"></script>
+<script src="track.js"></script>
+<script src="physics.js"></script>
+<script src="fx.js"></script>
+<script src="peerjs.min.js"></script>
+<script src="net.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+// The whole slide is built up front from a seed, so every phone gets the same one.
+// It coils back over and under itself, which is what makes shortcuts possible.
+'use strict';
+const HALF = 4.4;        // radius of the pipe
+const RIM = 1.22;        // radians up an open wall
+const TUBE_RIM = 2.7;    // how far round you can ride inside a tube
+const STEP = 3;          // metres between samples
+const SAMPLES = 620;     // about 1.9 km
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Lay pieces end to end; a piece that would run into earlier slide is thrown out.
+function layout(rand, samples) {
+  const out = [], marks = [], names = [];
+  const cur = { x: 0, y: 900, z: 0, h: 0, slope: .22, turn: 0 };
+  const between = (a, b) => a + rand() * (b - a);
+  const clear = (x, y, z, made) => {
+    for (let j = 0; j < out.length + made.length - 14; j++) {
+      const q = j < out.length ? out[j] : made[j - out.length];
+      if ((q.x - x) ** 2 + (q.z - z) ** 2 < (2 * HALF + 2) ** 2 && Math.abs(q.y - y) < 11) return false;
+    }
+    return true;
+  };
+  function piece(kind) {
+    // Mostly turn back toward the middle, so later slide passes below earlier slide.
+    const inward = Math.sin(Math.atan2(-cur.x, cur.z) - cur.h) >= 0 ? 1 : -1;
+    const dir = rand() < .65 ? inward : -inward;
+    if (kind === 'straight') return { n: between(8, 16), turn: 0, slope: between(.16, .28) };
+    if (kind === 'bend') { const t = between(.045, .08); return { n: between(.8, 1.7) / t, turn: t * dir, slope: between(.18, .28) }; }
+    if (kind === 'hairpin') return { n: Math.PI / .125, turn: .125 * dir, slope: .24 };
+    if (kind === 'spiral') return { n: between(1.7, 2.3) * Math.PI / .11, turn: .11 * dir, slope: .23 };
+    if (kind === 'drop') return { n: between(9, 14), turn: 0, slope: .8 };
+    if (kind === 'tube') return { n: between(16, 26), turn: between(-.06, .06), slope: .3, tube: true };
+    if (kind === 'snake') return { n: 30, turn: .09 * dir, slope: .2, wave: 10 };
+    return { n: 10, turn: 0, slope: .14, ramp: true };
+  }
+  function lay(p) {
+    const s = { ...cur }, made = [];
+    const n = Math.min(Math.round(p.n), samples - out.length);
+    for (let k = 0; k < n; k++) {
+      const want = p.wave && (k / p.wave | 0) % 2 ? -p.turn : p.turn;
+      s.turn += (want - s.turn) * .18;
+      s.slope += (p.slope - s.slope) * .22;
+      s.h += s.turn;
+      const l = Math.hypot(1, s.slope);
+      if (!clear(s.x, s.y, s.z, made)) return false;
+      made.push({ x: s.x, y: s.y, z: s.z, h: s.h, slope: s.slope / l, curve: s.turn / STEP, tube: !!p.tube });
+      s.x += Math.sin(s.h) / l * STEP;
+      s.z -= Math.cos(s.h) / l * STEP;
+      s.y -= s.slope / l * STEP;
+    }
+    out.push(...made);
+    Object.assign(cur, s);
+    return true;
+  }
+  lay({ n: 16, turn: 0, slope: .22 });
+  const bag = ['straight', 'bend', 'bend', 'bend', 'hairpin', 'hairpin', 'spiral', 'drop', 'tube', 'snake', 'ramp', 'ramp'];
+  let last = '';
+  while (out.length < samples) {
+    let done = false;
+    for (let tries = 0; tries < 25 && !done; tries++) {
+      const kind = bag[rand() * bag.length | 0];
+      if (kind === last && kind !== 'bend') continue;
+      const at = out.length;
+      if (!lay(piece(kind))) continue;
+      done = true; last = kind; names.push(kind);
+      if (kind === 'ramp' && out.length < samples - 20) marks.push((out.length - 2) * STEP);
+    }
+    if (!done) return null;      // boxed in: start over
+  }
+  return { out, marks, names };
+}
+
+function makeTrack(seed, samples = SAMPLES) {
+  const rand = rng(seed);
+  let plan = null;
+  while (!plan) plan = layout(rand, samples);
+  const N = plan.out.length - 1, length = N * STEP, worldUp = new THREE.Vector3(0, 1, 0);
+  const pts = plan.out.map(q => {
+    const l = Math.sqrt(1 - q.slope * q.slope);
+    const fwd = new THREE.Vector3(Math.sin(q.h) * l, -q.slope, -Math.cos(q.h) * l);
+    const right = new THREE.Vector3().crossVectors(fwd, worldUp).normalize();
+    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+    return { p: new THREE.Vector3(q.x, q.y, q.z), fwd, right, up, curve: q.curve, slope: q.slope, tube: q.tube };
+  });
+  const minY = pts[N].p.y;
+  const ramps = plan.marks;
+  const boosts = [], buoys = [];
+  for (let s = 80; s < length - 80; s += 42 + rand() * 40) boosts.push({ s, a: (rand() - .5) * 1.5 });
+  for (let s = 120; s < length - 90; s += 35 + rand() * 60) {
+    if (ramps.some(r => Math.abs(r - s) < 40) || boosts.some(b => Math.abs(b.s - s) < 12)) continue;
+    buoys.push({ s, a: (rand() - .5) * 1.6 });
+  }
+
+  function at(s) {
+    const x = Math.max(0, Math.min(N - .001, s / STEP)), i = x | 0, f = x - i, A = pts[i], B = pts[i + 1];
+    return {
+      p: A.p.clone().lerp(B.p, f), fwd: A.fwd.clone().lerp(B.fwd, f).normalize(),
+      right: A.right.clone().lerp(B.right, f).normalize(), up: A.up.clone().lerp(B.up, f).normalize(),
+      curve: A.curve + (B.curve - A.curve) * f, slope: A.slope, tube: A.tube,
+    };
+  }
+  function surface(s, a, lift = 0) {
+    const F = at(s), r = HALF - lift;
+    return F.p.addScaledVector(F.right, Math.sin(a) * r).addScaledVector(F.up, HALF - Math.cos(a) * r);
+  }
+
+  // Which bit of open slide is a falling racer touching? Looks at the whole track.
+  const CELL = 12, grid = new Map();
+  pts.forEach((q, i) => {
+    const k = Math.floor(q.p.x / CELL) + ',' + Math.floor(q.p.z / CELL);
+    (grid.get(k) || grid.set(k, []).get(k)).push(i);
+  });
+  const rel = new THREE.Vector3();
+  function landing(v) {
+    let best = null;
+    const cx = Math.floor(v.x / CELL), cz = Math.floor(v.z / CELL);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const n of grid.get((cx + i) + ',' + (cz + j)) || []) {
+      const q = pts[n];
+      if (q.tube) continue;
+      rel.subVectors(v, q.p);
+      const along = rel.dot(q.fwd), side = rel.dot(q.right), height = rel.dot(q.up);
+      if (Math.abs(along) > STEP * .6 || Math.abs(side) > Math.sin(RIM) * HALF + .5) continue;
+      const a = Math.asin(Math.max(-1, Math.min(1, side / HALF))), floor = HALF * (1 - Math.cos(a));
+      if (height <= floor + .5 && height > floor - 3 && (!best || q.p.y > best.y)) best = { s: n * STEP + along, a, y: q.p.y };
+    }
+    return best;
+  }
+
+  const mesh = (time, theme, sky) => buildScene({ N, pts, length, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky);
+  return { length, minY, pieces: plan.names, boosts, buoys, ramps, at, surface, landing, mesh };
+}

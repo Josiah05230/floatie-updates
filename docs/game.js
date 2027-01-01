@@ -1,0 +1,688 @@
+// Floatie Frenzy. Every phone drives its own racer; the host phone runs the
+// lobby, the bots and the finishing order. The server only passes messages on.
+'use strict';
+const $ = id => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+// On a web address (https) there is no game server: phones connect to each other, by room code.
+const ONLINE = location.protocol === 'https:' || Q.has('online');
+const HOST = Q.has('host') || (ONLINE && !Q.has('room'));
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), n => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[n % 31]).join('');
+let ROOM = (Q.get('room') || '').toUpperCase();
+if (ONLINE && HOST) {                       // your own code stays the same, so a saved link keeps working
+  try { ROOM = localStorage.getItem('ff.room') || newCode(); localStorage.setItem('ff.room', ROOM); } catch { ROOM = newCode(); }
+}
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem('ff.' + k)) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem('ff.' + k, JSON.stringify(v)); } catch {} },
+};
+
+// ---------- settings ----------
+const DEFAULTS = { steer: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', ring: null, field: 6, skill: 'Normal', len: 'Normal' };
+const cfg = { ...DEFAULTS, steer: { Gentle: 70, Quick: 160 }[store.get('feel', '')] || 100, vol: store.get('sound', 1) ? 100 : 0, ...store.get('cfg', {}) };
+const SKILL = { Easy: [.7, .12], Normal: [.84, .14], Hard: [.98, .08] };      // slowest bot, spread
+const LEN = { Short: 380, Normal: 620, Long: 900 };
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+const sharpest = () => cfg.gfx === 'Smooth' ? 1 : Math.min(devicePixelRatio, 2);
+let sharp = sharpest();
+renderer.setPixelRatio(sharp);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x8fd8ff, 220, 1500);
+const camera = new THREE.PerspectiveCamera(70, 1, .3, 1800);
+const clock = { value: 0 };
+const spray = makeSpray(scene);
+// Where you will come down while airborne: green is further on, red is a swim.
+const marker = new THREE.Mesh(new THREE.TorusGeometry(1.6, .22, 8, 28), new THREE.MeshBasicMaterial({ color: 0x4cc38a, depthTest: false, transparent: true }));
+marker.rotation.x = Math.PI / 2;
+marker.renderOrder = 10;
+marker.visible = false;
+scene.add(marker);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x4488aa, .95);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff4dd, 1.9);
+sun.position.set(1, 2, 1);
+scene.add(sun);
+const skyDome = makeSky(scene, hemi, sun, renderer);
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- racer pictures for the menu ----------
+const thumbs = {};
+(() => {
+  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  r.setSize(160, 160);
+  const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(35, 1, .1, 20);
+  c.position.set(1.6, 2.3, -4);
+  c.lookAt(0, .9, 0);
+  s.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.4));
+  const key = new THREE.DirectionalLight(0xffffff, 1.6);
+  key.position.set(2, 3, -3);
+  s.add(key);
+  for (const d of RACERS.list) {
+    const m = RACERS.make(d.id);
+    s.add(m);
+    r.render(s, c);
+    thumbs[d.id] = r.domElement.toDataURL();
+    s.remove(m);
+  }
+  r.dispose();
+  r.forceContextLoss();
+})();
+
+// ---------- state ----------
+let myId = null, lobby = { players: [], bots: true, racing: false }, myWins = 0;
+let skin = store.get('skin', 'duck');
+$('name').value = store.get('name', '');
+let race = null;
+
+// ---------- network ----------
+let ws = null;
+const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+const toHost = m => HOST ? hostGot('host', m) : send(m);
+const toAll = m => { if (HOST) { send({ to: null, m }); clientGot(m); } };
+const toOne = (id, m) => id === 'host' ? clientGot(m) : send({ to: id, m });
+
+function connect() {
+  ws = ONLINE ? onlineSocket(HOST, ROOM) : new WebSocket(`ws://${location.host}/ws${HOST ? '?host=1' : ''}`);
+  ws.onopen = () => { $('msg').textContent = ''; if (!HOST) hello(); };
+  ws.onclose = () => {
+    $('msg').textContent = ONLINE ? 'Cannot reach your friend. Is their game open? Trying again...' : 'Lost the host. Trying again...';
+    if (!HOST) { endRace(); show('menu'); lobby = { players: [], bots: true, racing: false }; drawLobby(); }
+    setTimeout(connect, 1500);
+  };
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (!HOST) return clientGot(d);
+    if (d.gone) hostGone(d.gone); else hostGot(d.from, d.m);
+  };
+  if (HOST) hello();
+}
+// A key kept on each phone, so wins follow the player even if the name changes.
+const key = store.get('key', null) || Math.random().toString(36).slice(2, 12);
+store.set('key', key);
+const hello = () => toHost({ t: 'hello', key, name: $('name').value.trim() || 'Player', skin, ring: cfg.ring });
+
+// ---------- host ----------
+const H = { players: new Map(), bots: store.get('bots', true), race: null };
+const winsOf = k => store.get('wins', {})[k] || 0;
+// A phone forgets its key when the hotspot's address changes, so the same name gets its wins back.
+function claimWins(k, name) {
+  if (name === 'player') return;
+  const names = store.get('names', {}), wins = store.get('wins', {}), old = names[name];
+  if (old && old !== k && wins[old] && ![...H.players.values()].some(p => p.key === old)) {
+    wins[k] = (wins[k] || 0) + wins[old];
+    delete wins[old];
+    store.set('wins', wins);
+  }
+  names[name] = k;
+  store.set('names', names);
+}
+
+function hostGot(id, m) {
+  if (m.t === 'hello') {
+    const k = String(m.key).slice(0, 20);
+    claimWins(k, String(m.name).slice(0, 12).toLowerCase());
+    const w = winsOf(k);
+    const ok = RACERS.byId[m.skin] && RACERS.byId[m.skin].wins <= w;
+    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null });
+    toOne(id, { t: 'you', id, wins: w });
+    return sendLobby();
+  }
+  const R = H.race, e = R && R.ents.get(id);
+  if (!e) return;
+  if (m.t === 'leave') return dropRacer(id);
+  if (m.t === 'pos' && !e.done) e.state = m.s;
+  if (m.t === 'done' && !e.done) finish(e);
+}
+function hostGone(id) {
+  H.players.delete(id);
+  dropRacer(id);
+  sendLobby();
+}
+// Someone left mid-race: take their floatie off every screen. With no people left, the race is scrapped.
+function dropRacer(id) {
+  const R = H.race;
+  if (!R || !R.ents.delete(id)) return;
+  toAll({ t: 'left', id });
+  if ([...R.ents.values()].some(e => !e.bot)) return checkOver();
+  H.race = null;
+  toAll({ t: 'scrapped' });
+  sendLobby();
+}
+function sendLobby() {
+  toAll({ t: 'lobby', bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin }) => ({ id, name, skin })) });
+}
+function hostStart() {
+  if (H.race || !H.players.size) return;
+  const ents = new Map();
+  for (const p of H.players.values()) ents.set(p.id, { id: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring });
+  if (H.bots) {
+    const [low, spread] = SKILL[cfg.skill];
+    const names = RACERS.list.slice().sort(() => Math.random() - .5);
+    for (let i = 0; ents.size < cfg.field; i++) {
+      const d = names[i];
+      ents.set('bot' + i, { id: 'bot' + i, name: d.name, skin: d.id, bot: { aim: 0, t: 0, skill: low + Math.random() * spread } });
+    }
+  }
+  let lane = 0;
+  const n = ents.size;
+  for (const e of ents.values()) e.lane = n > 1 ? (lane++ / (n - 1) - .5) * 1.8 : 0;
+  H.race = { ents, order: [], seed: Math.random() * 1e9 | 0, len: LEN[cfg.len], t0: performance.now() + 3500, last: 0, deadline: 0 };
+  toAll({ t: 'race', seed: H.race.seed, len: H.race.len, ents: [...ents.values()].map(({ id, name, skin, ring, lane }) => ({ id, name, skin, ring, lane })) });
+  sendLobby();
+}
+function finish(e) {
+  const R = H.race;
+  e.done = true;
+  R.order.push(e.id);
+  // Once the first person is in, the rest get 30 seconds.
+  if (!e.bot && !R.deadline) R.deadline = performance.now() + 30000;
+  checkOver();
+}
+function checkOver(force) {
+  const R = H.race;
+  if (!R) return;
+  const humans = [...R.ents.values()].filter(e => !e.bot);
+  if (!force && humans.some(e => !e.done)) return;
+  const rest = [...R.ents.values()].filter(e => !e.done).sort((a, b) => (b.state?.[0] || 0) - (a.state?.[0] || 0));
+  const order = [...R.order.filter(id => R.ents.has(id)), ...rest.map(e => e.id)];
+  const winner = R.ents.get(order[0]);
+  const wins = store.get('wins', {});
+  if (winner && !winner.bot && R.ents.size > 1) { wins[winner.key] = (wins[winner.key] || 0) + 1; store.set('wins', wins); }
+  H.race = null;
+  toAll({ t: 'over', order: order.map(id => ({ id, name: R.ents.get(id).name })) });
+  for (const p of H.players.values()) toOne(p.id, { t: 'you', id: p.id, wins: wins[p.key] || 0 });
+  sendLobby();
+}
+function hostTick(now, dt) {
+  const R = H.race;
+  if (!R || !race) return;
+  if (now > R.t0) for (const e of R.ents.values()) {
+    if (!e.bot || e.done) continue;
+    const car = race.cars.get(e.id);
+    if (!car) continue;
+    step(race.track, car, botDrive(race.track, car, e.bot, dt), dt, race.cars.values(), e.bot.skill);
+    e.state = pack(car);
+    if (car.s >= race.track.length) finish(e);
+    if (!H.race) return;
+  }
+  if (R.deadline && now > R.deadline) return checkOver(true);
+  if (now - R.last > 66) {
+    R.last = now;
+    const all = {};
+    for (const e of R.ents.values()) if (e.state) all[e.id] = e.state;
+    toAll({ t: 'world', all });
+  }
+}
+// ---------- client ----------
+function clientGot(m) {
+  if (m.t === 'you') { myId = m.id; myWins = m.wins; drawGrid(); drawLooks(); }
+  if (m.t === 'lobby') { lobby = m; drawLobby(); }
+  if (m.t === 'race') startRace(m);
+  if (m.t === 'world' && race) for (const id in m.all) {
+    const c = race.cars.get(id);
+    if (c && id !== myId && !(HOST && c.bot)) c.net = m.all[id];
+  }
+  if (m.t === 'over') showResults(m.order);
+  if (m.t === 'left' && race && m.id !== myId) {
+    const c = race.cars.get(m.id);
+    if (!c) return;
+    race.group.remove(c.mesh);
+    race.cars.delete(m.id);
+    $('bar').querySelector(`[data-id="${m.id}"]`)?.remove();
+  }
+  if (m.t === 'scrapped' && race) { endRace(); show('menu'); }
+}
+// The host keeps running the race for everyone else after leaving it; it is just no longer shown.
+function leaveRace() {
+  $('leaving').classList.remove('on');
+  if (!race) return;
+  if (HOST) {
+    race.away = true;
+    SOUND.wind(0);
+    marker.visible = false;
+    $('speedfx').style.opacity = 0;
+    $('big').textContent = $('pop').textContent = '';
+    show('menu');
+    dropRacer(myId);
+  } else {
+    send({ t: 'leave' });
+    endRace();
+    show('menu');
+  }
+  drawLobby();
+}
+$('quit').onclick = () => $('leaving').classList.add('on');
+$('stay').onclick = () => $('leaving').classList.remove('on');
+$('leave').onclick = leaveRace;
+
+// ---------- race ----------
+function newCar(e) {
+  const car = { id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
+  car.body = RACERS.make(e.skin, e.ring);
+  car.shadow = FX_MESH.shadow();
+  car.wake = FX_MESH.wake();
+  car.mesh.add(car.body, car.shadow, car.wake);
+  return car;
+}
+const r1 = x => Math.round(x * 100) / 100;
+const pack = c => c.air ? [r1(c.s), 0, r1(c.air.p.x), r1(c.air.p.y), r1(c.air.p.z)] : [r1(c.s), r1(c.a)];
+
+function startRace(m) {
+  endRace();
+  dropDemo();
+  const sky = pickLook(SKIES, looks.sky, myWins), track = makeTrack(m.seed, m.len), group = track.mesh(clock, pickLook(SLIDES, looks.slide, myWins), sky);
+  skyDome.set(sky);
+  scene.add(group);
+  race = { track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0 };
+  for (const e of m.ents) {
+    const car = newCar(e);
+    race.cars.set(e.id, car);
+    group.add(car.mesh);
+  }
+  $('bar').innerHTML = m.ents.map(e => `<i data-id="${e.id}" style="background:#${(e.ring ?? RACERS.byId[e.skin].ring).toString(16).padStart(6, '0')};${e.id === myId ? 'width:22px;height:22px;left:-7px;z-index:2' : ''}"></i>`).join('');
+  show(null);
+}
+function endRace() {
+  SOUND.wind(0);
+  marker.visible = false;
+  if (!race) return;
+  scene.remove(race.group);
+  race.group.userData.dispose();
+  race = null;
+  $('speedfx').style.opacity = 0;
+  $('big').textContent = $('pop').textContent = '';
+}
+
+// Drag to steer: the floatie follows your finger across the slide. The round button hops, and dives while you are in the air.
+const clamp = (x, m) => Math.max(-m, Math.min(m, x));
+const clamp01 = x => Math.max(0, Math.min(1, x));
+// Called each frame: how hard to push to get to where the finger has asked for.
+function dragSteer(me) {
+  if (drag && me.air) drag.a = null;        // on landing, steer from where you come down
+  if (!drag || me.air) return race.steer;
+  if (drag.a === null) drag.a = me.a;
+  return clamp((drag.a - me.a) * 6 - me.va * .8, 1);
+}
+let drag = null, keys = 0;
+addEventListener('pointerdown', e => { SOUND.start(); if (race && !e.target.closest('button, .screen') && !drag) drag = { id: e.pointerId, x: e.clientX, last: e.clientX, a: null }; });
+addEventListener('pointermove', e => {
+  if (!drag || !race || e.pointerId !== drag.id) return;
+  const width = Math.min(innerWidth, 500), k = cfg.steer / 100, reach = width * .15 / k;
+  // On the slide, dragging 40% of the screen at 100% takes you from one wall to the other.
+  if (drag.a !== null) drag.a = clamp(drag.a + (e.clientX - drag.last) * 2.5 / (width * .4) * k, RIM + .4);
+  drag.last = e.clientX;
+  let d = (e.clientX - drag.x) / reach;
+  if (Math.abs(d) > 1) { drag.x = e.clientX - Math.sign(d) * reach; d = Math.sign(d); }
+  race.steer = d;
+});
+const up = e => { if (drag && e.pointerId === drag.id) { drag = null; if (race) race.steer = 0; } };
+addEventListener('pointerup', up);
+addEventListener('pointercancel', up);
+const press = on => { SOUND.start(); if (race) { race.jump = on && !race.dive; race.dive = on; } };
+$('jump').addEventListener('pointerdown', e => { e.preventDefault(); $('jump').setPointerCapture(e.pointerId); press(true); });
+for (const n of ['pointerup', 'pointercancel']) $('jump').addEventListener(n, () => press(false));
+addEventListener('keydown', e => { if (e.key === 'ArrowLeft') keys = -1; if (e.key === 'ArrowRight') keys = 1; if (e.key === ' ' && race && !e.repeat) press(true); });
+addEventListener('keyup', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') keys = 0; if (e.key === ' ') press(false); });
+
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
+function pop(text, color = '#fff') {
+  $('pop').textContent = text;
+  $('pop').style.color = color;
+  race.popUntil = performance.now() + 1500;
+}
+
+const basis = new THREE.Matrix4(), tmp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+function place(car, dt) {
+  const T = race.track;
+  if (car.net && car.id !== myId) {
+    const n = car.net, k = Math.min(1, dt * 10);
+    if (n.length > 2) {
+      car.flying = car.flying || T.surface(car.s, car.a);
+      car.flying.lerp(tmp.set(n[2], n[3], n[4]), k);
+    } else {
+      car.flying = null;
+      car.a += (n[1] - car.a) * k;
+      car.s = Math.abs(n[0] - car.s) > 30 ? n[0] : car.s + (n[0] - car.s) * k;   // shortcuts snap
+    }
+  }
+  const F = T.at(car.s), air = car.air ? car.air.p : car.flying;
+  const was = car.mesh.position.clone();
+  car.mesh.position.copy(air || T.surface(car.s, car.a, .1));
+  basis.makeBasis(F.right, F.up, F.fwd.clone().negate());
+  car.mesh.quaternion.setFromRotationMatrix(basis);
+  if (!air) car.mesh.rotateZ(car.a);
+  // Lean into turns, wobble when hit, flip a little in the air.
+  car.body.rotation.z += ((car.va || 0) * -.16 - car.body.rotation.z) * Math.min(1, dt * 8);
+  car.body.rotation.x += ((car.air ? Math.max(-.5, Math.min(.7, car.air.vel.y * .025)) : 0) - car.body.rotation.x) * Math.min(1, dt * 6);
+  car.body.rotation.y = car.stun ? Math.sin(car.stun * 40) * .6 : 0;
+  car.body.position.y = air ? 0 : Math.sin(clock.value * 11 + car.s) * .05;     // bobbing on the water
+  car.shadow.visible = !air;
+  car.wake.visible = !air && race.live;
+  car.wake.scale.y = .5 + Math.min(1.3, (car.v || 20) / 30);
+  if (!air && race.live && Math.random() < dt * 30) spray.burst(car.mesh.position, car.boost ? 3 : 1, car.boost ? 0xffe95c : 0xe8fbff, 4);
+  return { pos: car.mesh.position, F, speed: was.distanceTo(car.mesh.position) };
+}
+
+function raceTick(now, dt) {
+  const T = race.track, me = race.cars.get(myId);
+  const left = (race.t0 - now) / 1000;
+  race.live = left <= 0;
+  const beat = Math.max(0, Math.ceil(Math.min(3, left)));
+  if (beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
+  $('big').textContent = left > 0 ? beat : left > -.8 ? 'GO!' : race.done ? 'Splash!' : '';
+  const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive };
+  if (me && left <= 0 && !race.done) {
+    step(T, me, input, dt, race.cars.values());
+    race.jump = false;
+    const at = me.air ? me.air.p : T.surface(me.s, me.a);
+    if (me.event) SOUND.play(me.event);
+    if (me.event === 'snipe') { pop('SNIPED! +' + me.gained + ' m', '#ffe95c'); spray.burst(at, 120, 'party', 14); race.shake = .5; }
+    if (me.event === 'splash') { pop('Missed!', '#ff8a8a'); spray.burst(at, 60, 0xe8fbff, 12); race.shake = .5; }
+    if (me.event === 'land') spray.burst(at, 35, 0xe8fbff, 8);
+    if (me.event === 'bump') race.shake = .3;
+    if (me.s >= T.length) {
+      race.done = true;
+      spray.burst(at, 200, 'party', 18);
+      toHost({ t: 'done' });
+      if (!race) return;          // the host's race ends here if it was last
+    }
+    if (!HOST && now - race.sent > 66) { race.sent = now; send({ t: 'pos', s: pack(me) }); }
+    if (HOST && H.race) { const e = H.race.ents.get(myId); if (e) e.state = pack(me); }
+  }
+  let mine = null;
+  for (const c of race.cars.values()) {
+    const p = place(c, dt);
+    if (c === (me || [...race.cars.values()][0])) mine = p;
+  }
+  // Landing marker.
+  marker.visible = !!(me && me.air);
+  if (marker.visible) {
+    if (now - race.aim > 60) {
+      race.aim = now;
+      const p = predict(T, me.air, input);
+      race.spot = p;
+    }
+    const p = race.spot;
+    const good = p && p.s > me.air.from + 60;
+    marker.position.copy(p ? T.surface(p.s, p.a, .6) : me.air.p).y += p ? 0 : -12;
+    marker.material.color.set(!p ? 0xff4f4f : good ? 0x4cc38a : 0xffffff);
+    marker.scale.setScalar(good ? 1.4 + Math.sin(now / 80) * .2 : 1);
+  }
+  if (mine) {
+    const { pos, F } = mine;
+    let want, look;
+    if (me && me.air) {           // pull up and look down so you can pick a target
+      const d = tmp.set(me.air.vel.x, 0, me.air.vel.z).normalize();
+      want = pos.clone().addScaledVector(d, -11 * cfg.dist / 100).addScaledVector(UP, 9 * cfg.height / 100);
+      look = pos.clone().addScaledVector(d, 13).addScaledVector(UP, -7);
+    } else {
+      want = pos.clone().addScaledVector(F.fwd, -8.5 * cfg.dist / 100).addScaledVector(F.up, (F.tube ? 2.6 : 4.4) * cfg.height / 100);
+      look = pos.clone().addScaledVector(F.fwd, 8).addScaledVector(F.up, .6);
+    }
+    if (!race.camReady) { camera.position.copy(want); race.look = look.clone(); race.camReady = true; }
+    camera.position.lerp(want, Math.min(1, dt * 8));
+    race.look.lerp(look, Math.min(1, dt * 9));
+    if (race.shake > 0) {
+      race.shake -= dt;
+      camera.position.x += (Math.random() - .5) * race.shake;
+      camera.position.y += (Math.random() - .5) * race.shake;
+    }
+    camera.lookAt(race.look);
+    skyDome.follow(camera.position, clock.value);
+    const fov = 68 + (me ? Math.max(0, me.v - 20) * .5 + (me.boost ? 10 : 0) : 0);
+    camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
+    camera.updateProjectionMatrix();
+  }
+  if (me) {
+    const ahead = [...race.cars.values()].filter(c => c.s > me.s).length;
+    $('place').textContent = ordinal(ahead + 1);
+    $('speed').textContent = left > 0 ? '' : Math.round(me.v * 2.2) + ' mph';
+    SOUND.wind(left > 0 || race.done ? 0 : me.v);
+    const b = $('jump');
+    b.textContent = me.air ? 'DIVE' : 'HOP';
+    b.style.setProperty('--full', me.air ? '100%' : 100 * (1 - me.cool / HOP_EVERY) + '%');
+    $('speedfx').style.opacity = left > 0 ? 0 : clamp01((me.v - 24) / 18) + (me.boost ? .6 : 0);
+  }
+  if (now > race.popUntil) $('pop').textContent = '';
+  for (const i of $('bar').children) i.style.top = 100 * Math.min(1, race.cars.get(i.dataset.id).s / T.length) + '%';
+}
+
+// ---------- screens ----------
+function show(id) {
+  for (const s of ['menu', 'results']) $(s).classList.toggle('on', s === id);
+  $('hud').style.display = id ? 'none' : 'flex';
+  $('quit').style.display = id ? 'none' : 'block';
+  $('leaving').classList.remove('on');
+  $('bar').style.display = id ? 'none' : 'block';
+  $('jump').style.display = id ? 'none' : 'block';
+}
+function showResults(order) {
+  if (!race) return;
+  const away = race.away;
+  endRace();
+  if (away) return drawLobby();
+  $('rlist').textContent = '';
+  order.forEach((o, i) => {
+    const li = document.createElement('li');
+    li.className = o.id === myId ? 'me' : '';
+    li.append(Object.assign(document.createElement('span'), { textContent: o.name }), Object.assign(document.createElement('span'), { textContent: ordinal(i + 1) }));
+    $('rlist').append(li);
+  });
+  $('rtitle').textContent = order[0]?.id === myId ? 'You win!' : 'Results';
+  show('results');
+  // Wins arrive right after the results.
+  const before = myWins;
+  setTimeout(() => {
+    const got = [...RACERS.list, ...SLIDES, ...SKIES].filter(r => r.wins > before && r.wins <= myWins);
+    $('rnew').textContent = got.length ? 'Unlocked: ' + got.map(r => r.name).join(', ') : '';
+  }, 400);
+}
+function drawGrid() {
+  const g = $('grid');
+  g.textContent = '';
+  for (const r of RACERS.list) {
+    const b = document.createElement('button'), locked = r.wins > myWins;
+    b.className = 'tile' + (locked ? ' lock' : '') + (r.id === skin ? ' sel' : '');
+    b.dataset.id = r.id;
+    b.innerHTML = `<img src="${thumbs[r.id]}" alt=""><span>${locked ? `${r.wins} win${r.wins > 1 ? 's' : ''}` : r.name}</span>`;
+    b.onclick = () => {
+      if (locked) { $('msg').textContent = `Win ${r.wins - myWins} more to unlock ${r.name}`; return; }
+      $('msg').textContent = '';
+      skin = r.id;
+      store.set('skin', skin);
+      drawGrid();
+      hello();
+    };
+    g.append(b);
+  }
+}
+const looks = { slide: store.get('slide', 'lagoon'), sky: store.get('sky', 'day') };
+function drawLooks() {
+  for (const [kind, list] of [['slide', SLIDES], ['sky', SKIES]]) {
+    const row = $(kind + 's');
+    row.textContent = '';
+    for (const x of list) {
+      const b = document.createElement('button'), locked = x.wins > myWins;
+      b.className = 'look' + (pickLook(list, looks[kind], myWins) === x ? ' sel' : '') + (locked ? ' lock' : '');
+      const colors = (x.colors || [x.top, x.low]).map(c => '#' + c.toString(16).padStart(6, '0'));
+      b.style.background = `linear-gradient(135deg, ${colors.join(', ')})`;
+      b.textContent = locked ? `${x.wins} win${x.wins > 1 ? 's' : ''}` : x.name;
+      b.onclick = () => {
+        if (locked) { $('msg').textContent = `Win ${x.wins - myWins} more to unlock ${x.name}`; return; }
+        looks[kind] = x.id;
+        store.set(kind, x.id);
+        drawLooks();
+      };
+      row.append(b);
+    }
+  }
+}
+function drawLobby() {
+  const p = $('players');
+  p.textContent = '';
+  for (const o of lobby.players) {
+    const c = document.createElement('div');
+    c.className = 'chip';
+    c.innerHTML = `<img src="${thumbs[o.skin]}" alt="">`;
+    c.append(o.name);
+    p.append(c);
+  }
+  $('bots').textContent = lobby.bots ? 'Bots on' : 'Bots off';
+  $('bots').classList.toggle('on', lobby.bots);
+  if (!HOST) $('msg').textContent = lobby.racing ? 'Race running, you are in the next one' : 'Waiting for the host to start';
+  $('start').disabled = lobby.racing;
+  $('start').textContent = lobby.racing ? 'Friends are still racing...' : 'Race!';
+}
+$('name').addEventListener('change', () => { store.set('name', $('name').value.trim()); hello(); });
+
+function applyCfg() {
+  SOUND.volume(cfg.vol / 100);
+  $('jump').style.setProperty('--hop', cfg.hop + 'px');
+  $('jump').classList.toggle('left', cfg.side === 'Left');
+  if (sharp !== sharpest()) { sharp = sharpest(); renderer.setPixelRatio(sharp); resize(); }
+}
+function drawSettings() {
+  for (const k of ['steer', 'hop', 'dist', 'height', 'vol', 'field']) {
+    const i = $(k);
+    i.value = cfg[k];
+    i.style.setProperty('--at', 100 * (cfg[k] - i.min) / (i.max - i.min) + '%');
+    $('o-' + k).textContent = cfg[k] + (k === 'field' ? '' : k === 'hop' ? ' px' : '%');
+  }
+  for (const [k, options] of [['side', ['Left', 'Right']], ['gfx', ['Sharp', 'Smooth']], ['skill', Object.keys(SKILL)], ['len', Object.keys(LEN)]]) {
+    $(k).textContent = '';
+    for (const o of options) {
+      const b = Object.assign(document.createElement('button'), { textContent: o, className: cfg[k] === o ? 'sel' : '' });
+      b.onclick = () => setCfg(k, o);
+      $(k).append(b);
+    }
+  }
+  $('rings').textContent = '';
+  for (const c of [null, ...RACERS.colours]) {
+    const b = Object.assign(document.createElement('button'), { textContent: c === null ? 'Own' : '', className: cfg.ring === c ? 'sel' : '' });
+    if (c !== null) b.style.background = '#' + c.toString(16).padStart(6, '0');
+    b.onclick = () => { setCfg('ring', c); hello(); };
+    $('rings').append(b);
+  }
+  $('raceSet').style.display = HOST ? '' : 'none';
+}
+function setCfg(k, v) {
+  cfg[k] = v;
+  store.set('cfg', cfg);
+  applyCfg();
+  drawSettings();
+}
+for (const k of ['steer', 'hop', 'dist', 'height', 'vol', 'field']) $(k).oninput = e => setCfg(k, +e.target.value);
+$('vol').onchange = () => { SOUND.start(); SOUND.play('boost'); };
+$('gear').onclick = () => { drawSettings(); $('settings').classList.add('on'); };
+$('set-close').onclick = () => $('settings').classList.remove('on');
+$('defaults').onclick = () => { Object.assign(cfg, DEFAULTS); setCfg('steer', cfg.steer); hello(); };
+applyCfg();
+$('again').onclick = () => show('menu');
+$('hostRow').hidden = $('start').hidden = !HOST;
+$('start').onclick = hostStart;
+$('bots').onclick = () => { H.bots = !H.bots; store.set('bots', H.bots); sendLobby(); };
+
+// Invite: two codes, one to join the hotspot, one to open the game.
+const qr = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return `<div class="qr">${q.createSvgTag({ scalable: true, margin: 0 })}</div>`; };
+const wifiEsc = s => s.replace(/([\\;,:"])/g, '\\$1');
+window.onInvite = info => {                 // called by the app
+  const box = $('inv');
+  box.textContent = '';
+  box.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:10px';
+  const line = (html, text) => {
+    if (html) box.insertAdjacentHTML('beforeend', html);
+    if (text) box.append(Object.assign(document.createElement('div'), { className: 'small', textContent: text }));
+  };
+  if (info.error) line('', info.error);
+  if (info.ssid) {
+    line('<h2>1. Join WiFi</h2>' + qr(`WIFI:T:WPA;S:${wifiEsc(info.ssid)};P:${wifiEsc(info.password)};;`), `${info.ssid}  /  ${info.password}`);
+  }
+  if (info.code) line(`<h2>Room code ${info.code}</h2>`, 'Send your friend this link, or they can type the code. Keep this game open while they play.');
+  if (info.url) line(`<h2>${info.ssid ? '2. ' : ''}Open the game</h2>` + qr(info.url), info.url);
+  if (info.ssid) line('', 'Have the app? Join the WiFi, then tap Join a game. In a browser, if the page will not load, turn mobile data off.');
+};
+$('invite-btn').onclick = () => {
+  $('invite').classList.add('on');
+  if (ONLINE) return window.onInvite({ url: location.origin + location.pathname + '?room=' + ROOM, code: ROOM, error: ws.online ? '' : 'Not connected to the join server yet. Check your internet.' });
+  $('inv').textContent = 'Starting the hotspot...';
+  if (window.Android) Android.invite();
+  else window.onInvite({ url: location.origin + '/' });
+};
+$('join').hidden = !(window.Android && Android.join);
+$('join').onclick = () => { $('msg').textContent = 'Looking for the game...'; Android.join(); };
+window.onJoinFail = () => { $('msg').textContent = "No game found. Join the host's hotspot in WiFi settings first, then try again."; };
+// Online: type a friend's code instead of opening their link.
+$('codeRow').hidden = !(ONLINE && HOST);
+$('code-go').onclick = () => {
+  const code = $('code').value.trim().toUpperCase();
+  if (code && code !== ROOM) location.search = (Q.has('online') ? 'online=1&' : '') + 'room=' + encodeURIComponent(code);
+};
+$('inv-close').onclick = () => $('invite').classList.remove('on');
+
+// ---------- menu backdrop ----------
+// A slow ride down a slide in your colours, with your floatie, behind the menu.
+let demo = null;
+function demoTick(dt) {
+  const theme = pickLook(SLIDES, looks.slide, myWins), sky = pickLook(SKIES, looks.sky, myWins), want = theme.id + sky.id + skin;
+  if (!demo || demo.want !== want) {
+    const s = demo ? demo.s : 40;
+    dropDemo();
+    const track = makeTrack(7), group = track.mesh(clock, theme, sky), car = newCar({ id: 'demo', skin, lane: 0 });
+    group.add(car.mesh);
+    skyDome.set(sky);
+    scene.add(group);
+    demo = { want, track, group, car, s };
+  }
+  const { track: T, car } = demo;
+  demo.s = (demo.s + dt * 13) % (T.length - 60);
+  const F = T.at(demo.s);
+  car.mesh.position.copy(T.surface(demo.s, Math.sin(demo.s / 17) * .35, .1));
+  basis.makeBasis(F.right, F.up, F.fwd.clone().negate());
+  car.mesh.quaternion.setFromRotationMatrix(basis);
+  car.mesh.rotateZ(Math.sin(demo.s / 17) * .35);
+  car.body.rotation.y = Math.PI + Math.sin(clock.value * .8) * .35;          // turned to face you
+  car.wake.visible = false;
+  camera.position.copy(car.mesh.position).addScaledVector(F.fwd, 7.5).addScaledVector(F.up, 3.2).addScaledVector(F.right, 1.2);
+  camera.lookAt(tmp.copy(car.mesh.position).addScaledVector(F.up, .4));
+  if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
+  skyDome.follow(camera.position, clock.value);
+}
+function dropDemo() {
+  if (!demo) return;
+  scene.remove(demo.group);
+  demo.group.userData.dispose();
+  demo = null;
+}
+
+// Slower phones trade a little sharpness for smoothness.
+let slow = 0;
+function keepSmooth(dt) {
+  slow = dt > .028 ? slow + dt : Math.max(0, slow - dt);
+  if (slow > 3 && sharp > 1) { sharp = Math.max(1, sharp - .35); renderer.setPixelRatio(sharp); resize(); slow = 0; }
+}
+
+// ---------- loop ----------
+let prev = performance.now();
+function frame() {
+  const now = performance.now(), dt = Math.min(.05, (now - prev) / 1000);
+  prev = now;
+  clock.value = now / 1000 % 1000;
+  spray.tick(dt);
+  if (race && !race.away) { dropDemo(); raceTick(now, dt); }
+  if (HOST) hostTick(now, dt);
+  if (!race || race.away) demoTick(dt);
+  renderer.render(scene, camera);
+  keepSmooth(dt);
+  requestAnimationFrame(frame);
+}
+drawGrid();
+drawLooks();
+connect();
+frame();
