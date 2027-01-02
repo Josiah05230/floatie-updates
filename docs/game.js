@@ -343,7 +343,7 @@ function dropRacer(id) {
   sendLobby();
 }
 function sendLobby() {
-  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, course, format: H.format, round: H.cup?.round || 0, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, key, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats, side: H.picks[key] ?? null })) });
+  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, course, paddle: paddleMode, format: H.format, round: H.cup?.round || 0, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, key, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats, side: H.picks[key] ?? null })) });
 }
 const HOLD_START = 5000;
 function startGun(R) {
@@ -362,13 +362,15 @@ function hostStart() {
   const isCup = format.endsWith('cup'), isTeams = format.startsWith('team');
   if (!isCup) H.cup = null;
   else H.cup ||= { round: 0, points: {}, names: {}, bots: null, side: {}, sum: [0, 0] };
-  // A cup keeps the same bots to the end.
-  if (H.bots && H.cup?.bots) for (const b of H.cup.bots) { if (ents.size < cfg.field) ents.set(b.id, { ...b }); }
-  else if (H.bots) {
-    const [low, spread] = SKILL[cfg.skill];
-    const names = RACERS.list.filter(r => !r.secret && r.id !== 'selfie').sort(() => Math.random() - .5);
-    for (let i = 0; ents.size < cfg.field; i++) {
-      const d = names[i];
+  // How many the bots fill it up to. Paddle Splash goes by its own setting. A cup keeps the same bots to the end.
+  const field = H.game === 'paddle' ? PADDLES[paddleMode] || 0 : H.bots ? cfg.field : 0;
+  for (const b of H.cup?.bots || []) if (ents.size < field) ents.set(b.id, { ...b });
+  if (ents.size < field) {
+    const [low, spread] = SKILL[cfg.skill], used = new Set([...ents.values()].map(e => e.bot && e.skin));
+    const names = RACERS.list.filter(r => !r.secret && r.id !== 'selfie' && !used.has(r.id)).sort(() => Math.random() - .5);
+    for (let i = 0, n = 0; ents.size < field; i++) {
+      if (ents.has('bot' + i)) continue;
+      const d = names[n++];
       ents.set('bot' + i, { id: 'bot' + i, name: d.name, skin: d.id, bot: { aim: 0, t: 0, skill: low + Math.random() * spread } });
     }
   }
@@ -387,7 +389,7 @@ function hostStart() {
     const full = count[0] ? count[1] ? -1 : 0 : 1;
     if (full >= 0 && count[full] > 1) { const all = [...ents.values()]; all[Math.random() * all.length | 0].team = 1 - full; }
   }
-  if (H.cup) H.cup.bots = [...ents.values()].filter(e => e.bot).map(e => ({ ...e, bot: { ...e.bot } }));
+  if (H.cup && [...ents.values()].filter(e => e.bot).length >= (H.cup.bots?.length || 0)) H.cup.bots = [...ents.values()].filter(e => e.bot).map(e => ({ ...e, bot: { ...e.bot } }));
   let lane = 0;
   const n = ents.size;
   for (const e of ents.values()) e.lane = n > 1 ? (lane++ / (n - 1) - .5) * 1.8 : 0;
@@ -514,7 +516,7 @@ function miniHostTick(R, now, dt) {
     R.last = now;
     const all = {};
     for (const e of R.ents.values()) if (e.state) all[e.id] = e.state;
-    toAll({ t: 'mini', all, out: outList(R) });
+    toAll({ t: 'mini', all, out: outList(R), x: R.extra });
   }
 }
 // ---------- client ----------
@@ -1149,7 +1151,7 @@ function showResults(order, { teams, cup } = {}) {
   const score = teams && `${teams.sum[teams.won]} - ${teams.sum[1 - teams.won]}`;
   $('rtitle').textContent = teams ? !cup ? `${TEAM_NAME[teams.won]} wins ${score}` : last ? `${TEAM_NAME[teams.won]} wins the cup ${score}` : `Race ${cup.round}/${cup.of}: ${TEAM_NAME[teams.won]} leads ${score}`
     : cup ? last ? (cup.table[0].id === myId ? 'You win the cup!' : `${cup.table[0].name} wins the cup`) : `Cup: race ${cup.round} of ${cup.of}`
-    : order[0]?.id === myId ? 'You win!' : 'Results';
+    : order.length === 1 && order[0].score ? `${order[0].score}!` : order[0]?.id === myId ? 'You win!' : 'Results';
   show('results');
   // Wins arrive right after the results.
   const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays, record())), ...WORLDS.filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];

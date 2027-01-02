@@ -6,6 +6,7 @@ const GAMES = {
   river: { name: 'River Rally', art: '<path d="M12 4c5 0 9 2 9 5s-4 3-4 6 3 5-3 5-11-2-11-8 4-8 9-8zM6 4v7M6 4h5l-2 2 2 2H6"/>' },
   last: { name: 'Last Splash', art: '<path d="M2 15c3-9 9-10 12-6-4 0-4 6 1 6 2 0 4-1 5-3 1 5-3 9-8 9H2zM17 5h.01M21 8h.01"/>' },
   pool: { name: 'Bumper Pool', art: '<circle cx="7.5" cy="14" r="4.5"/><circle cx="17" cy="10" r="4.5"/><path d="M11.5 11.5l1 .8M3 5l3 2M21 19l-3-2"/>' },
+  paddle: { name: 'Paddle Splash', art: '<path d="M4 20h10M10 4h10"/><circle cx="12" cy="12" r="2.5"/>' },
   beat: { name: 'Splash Beat', art: '<path d="M3 19h18M5 19c0-9 7-12 10-6M13 13h4v-4M19 3v8M19 3l3 2"/>' },
 };
 const MINI = {};                       // games with their own scene: { start, tick, msg, host, hostTick }
@@ -13,11 +14,13 @@ const BEATS = ['Level 1', 'Level 2', 'Level 3', 'Endless'];
 let beatLevel = store.get('beat', 'Level 1');
 const RIVERS = ['Any', ...Object.keys(COURSES)];
 let course = store.get('course', 'Any');
+const PADDLES = { Auto: 0, 'Vs bot': 2, '4-way': 4 };
+let paddleMode = store.get('paddle', 'Auto');
 const RACING = g => g === 'slide' || g === 'river';      // races with finishers, cups and teams
 
 // Built once and then only restyled: a lobby update must not swap a button out from under a finger.
 function drawArcade() {
-  const games = $('games'), levels = $('levels'), rivers = $('rivers');
+  const games = $('games'), levels = $('levels'), rivers = $('rivers'), modes = $('modes');
   if (!games.children.length) {
     for (const [id, g] of Object.entries(GAMES)) {
       const el = document.createElement('button');
@@ -37,10 +40,18 @@ function drawArcade() {
       el.onclick = () => { course = c; store.set('course', c); sendLobby(); drawArcade(); };
       rivers.append(el);
     }
+    for (const p in PADDLES) {
+      const el = Object.assign(document.createElement('button'), { textContent: p });
+      el.onclick = () => { paddleMode = p; store.set('paddle', p); sendLobby(); drawArcade(); };
+      modes.append(el);
+    }
   }
   const now = HOST ? H.game : lobby.game || 'slide', level = HOST ? beatLevel : lobby.level;
   const format = HOST ? H.format : lobby.format || 'race', round = HOST ? H.cup?.round || 0 : lobby.round || 0;
   rivers.hidden = now !== 'river';
+  const seats = HOST ? paddleMode : lobby.paddle || 'Auto';
+  modes.hidden = now !== 'paddle';
+  for (const el of modes.children) { el.classList.toggle('sel', el.textContent === seats); el.disabled = !HOST; }
   const picked = HOST ? course : lobby.course;
   for (const el of rivers.children) { el.classList.toggle('sel', el.textContent === picked); el.disabled = !HOST; }
   // Two switches, Cup and Teams, in any mix.
@@ -57,7 +68,7 @@ function drawArcade() {
     };
   }
   // The main screen only says what is picked; the choosing happens on its own page.
-  const extra = [now === 'river' ? picked : now === 'beat' ? level : '', on.teams ? 'Teams' : '', on.cup ? round ? `Cup ${round + 1}/${CUP_RACES}` : 'Cup' : ''].filter(Boolean).join(', ');
+  const extra = [now === 'river' ? picked : now === 'beat' ? level : now === 'paddle' ? seats : '', on.teams ? 'Teams' : '', on.cup ? round ? `Cup ${round + 1}/${CUP_RACES}` : 'Cup' : ''].filter(Boolean).join(', ');
   const chosen = GAMES[now] || GAMES.slide, card = $('game-btn');
   card.innerHTML = `<svg viewBox="0 0 24 24">${chosen.art}</svg><span><b>${chosen.name}</b><small>${extra || (HOST ? 'Tap to change' : 'Host picks')}</small></span>`;
   card.disabled = !HOST;

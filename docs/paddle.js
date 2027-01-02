@@ -134,10 +134,10 @@
       race.lives = {};
       for (const e of m.ents) {
         const s = lines.find(l => l.id === e.id), car = race.cars.get(e.id);
-        car.bar = new THREE.Mesh(new THREE.BoxGeometry(width(s) * 2, .7, .6), new THREE.MeshLambertMaterial({ color: e.ring || RACERS.colours[lines.indexOf(s) % RACERS.colours.length] }));
+        car.bar = new THREE.Mesh(new THREE.BoxGeometry(width(s) * 2, .7, .6), new THREE.MeshLambertMaterial({ color: e.team != null ? TEAM_RING[e.team] : e.ring || RACERS.colours[lines.indexOf(s) % RACERS.colours.length] }));
         car.bar.rotation.y = s.th;
         race.group.add(car.bar);
-        car.mesh.scale.setScalar(.6);
+        car.mesh.scale.setScalar(.9);
         car.u = 0;
       }
       skyDome.set(placeSky(myWorld()));
@@ -158,7 +158,7 @@
         c.bar.visible = c.mesh.visible = !dead;
         const [ox, oz] = out(s), [tx, tz] = along(s), at = centre(s, c.u);
         c.bar.position.set(ox * (s.a - .7) + tx * at, .4, oz * (s.a - .7) + tz * at);
-        c.mesh.position.set(ox * (s.a + 1.2) + tx * at, .1 + Math.sin(clock.value * 5 + at) * .08, oz * (s.a + 1.2) + tz * at);
+        c.mesh.position.set(ox * (s.a + 1.5) + tx * at, .1 + Math.sin(clock.value * 5 + at) * .08, oz * (s.a + 1.5) + tz * at);
         c.mesh.rotation.set(0, s.th, 0);
         race.group.userData.walls[race.lines.indexOf(s)].visible = dead;
         if (c === me && dead && !race.out) { race.out = true; pop('Out!', '#ff8a8a'); SOUND.play('splash'); }
@@ -172,7 +172,7 @@
       $('speed').textContent = race.live && me ? `${hearts(race.lives[myId] ?? LIVES)}${race.solo ? `  ${race.broken || 0}` : ''}` : '';
       // Straight down on the whole court.
       const n = race.lines.length, flat = n === 4 && race.lines[2].id == null;
-      const wide = flat ? W + 1 : race.lines[0].a / Math.cos(Math.PI / n) + 1, tall = flat ? L + 4 : wide + 2;
+      const wide = flat ? W + 2.4 : race.lines[0].a / Math.cos(Math.PI / n) + 1, tall = flat ? L + 4 : wide + 2;
       const t = Math.tan(55 / 2 * Math.PI / 180);
       const far = Math.max(wide / (t * camera.aspect), tall / t);
       camera.position.set(0, far * .95, far * .3);

@@ -228,8 +228,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 .game:disabled.sel{opacity:1}
 #levels{margin-top:8px}
 #levels[hidden]{display:none}
-#rivers{margin-top:8px;flex-wrap:wrap}#rivers[hidden]{display:none}
-#rivers button{flex:1 0 30%;min-height:38px;padding:4px;font-size:13px}
+#rivers,#modes{margin-top:8px;flex-wrap:wrap}#rivers[hidden],#modes[hidden]{display:none}
+#rivers,#modes button{flex:1 0 30%;min-height:38px;padding:4px;font-size:13px}
 #format{margin-top:8px}
 #format[hidden]{display:none}
 #format button{min-height:36px;padding:4px 2px;font-size:14px;white-space:nowrap}
@@ -311,7 +311,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <div class="screen" id="picker">
   <h1>Pick a game</h1>
   <div id="games"></div>
-  <div class="panel" id="options"><div class="seg" id="levels" hidden></div><div class="seg" id="rivers" hidden></div><div class="seg" id="format"><button data-f="cup">Cup</button><button data-f="teams">Teams</button></div></div>
+  <div class="panel" id="options"><div class="seg" id="levels" hidden></div><div class="seg" id="rivers" hidden></div><div class="seg" id="modes" hidden></div><div class="seg" id="format"><button data-f="cup">Cup</button><button data-f="teams">Teams</button></div></div>
   <button class="go" id="picker-close">Done</button>
 </div>
 
@@ -495,6 +495,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <script src="game.js"></script>
 <script src="arcade.js"></script>
 <script src="pool.js"></script>
+<script src="paddle.js"></script>
 <script src="beat.js"></script>
 <script src="boot.js"></script>
 </body>
