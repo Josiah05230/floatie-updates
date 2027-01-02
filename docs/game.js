@@ -1462,9 +1462,25 @@ function drawFriends() {
   paged(list, Math.max(2, Math.floor((innerHeight - 500) / 60)));
   $('f-alert').hidden = !(window.Android && Android.alerts);
   $('f-google').hidden = !(SOCIAL && window.Android && Android.google);
+  webGoogle();
   $('f-google').textContent = FRIENDS.signedIn() ? 'Google \u2713' : 'Google';
   $('f-google').disabled = FRIENDS.signedIn();
-  $('f-alerts').hidden = $('f-alert').hidden && $('f-google').hidden;
+  $('f-alerts').hidden = $('f-alert').hidden && $('f-google').hidden && $('g-web').hidden;
+}
+// The web version has no app to sign in with, so Google's own button is used (only on the published address).
+const WEB_CLIENT = '751243369933-s3qc3235961t5tq6rg79sen0c4nafq26.apps.googleusercontent.com';
+let gsi = false;
+function webGoogle() {
+  const show = SOCIAL && !window.Android && location.href.startsWith(WEB) && !FRIENDS.signedIn();
+  $('g-web').hidden = !show;
+  if (!show || gsi) return;
+  gsi = true;
+  document.head.append(Object.assign(document.createElement('script'), { src: 'https://accounts.google.com/gsi/client',
+    onload: () => {
+      google.accounts.id.initialize({ client_id: WEB_CLIENT, callback: r => window.onGoogle(r.credential) });
+      google.accounts.id.renderButton($('g-web'), { theme: 'filled_black', shape: 'pill', size: 'large' });
+    },
+    onerror: () => { gsi = false; $('f-msg').textContent = 'Could not load Google sign in.'; } }));
 }
 $('friends-btn').onclick = () => {
   const mine = store.get('record', {});
