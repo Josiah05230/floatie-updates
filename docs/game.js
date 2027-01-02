@@ -1590,7 +1590,7 @@ function demoTick(dt) {
   basis.makeBasis(F.right, F.up, F.fwd.clone().negate());
   car.mesh.quaternion.setFromRotationMatrix(basis);
   car.mesh.rotateZ(Math.sin(demo.s / 17) * .35);
-  car.body.rotation.y = Math.PI + Math.sin(clock.value * .8) * .35;          // turned to face you
+  car.body.rotation.y = Math.sin(clock.value * .8) * .35;                    // facing you: the camera is downhill
   camera.position.copy(car.mesh.position).addScaledVector(F.fwd, 7.5).addScaledVector(F.up, 3.2).addScaledVector(F.right, 1.2);
   camera.lookAt(tmp.copy(car.mesh.position).addScaledVector(F.up, .4));
   if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
