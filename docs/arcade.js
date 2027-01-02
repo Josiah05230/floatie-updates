@@ -53,7 +53,7 @@ function drawArcade() {
     el.onclick = () => {
       const next = { ...on, [f]: !on[f] };
       H.format = next.teams ? next.cup ? 'teamcup' : 'teams' : next.cup ? 'cup' : 'race';
-      H.cup = null; store.set('format', H.format); sendLobby(); drawArcade();
+      H.cup = null; store.set('format', H.format); sendLobby(); drawArcade(); drawLobby();
     };
   }
   // The main screen only says what is picked; the choosing happens on its own page.

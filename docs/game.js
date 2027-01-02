@@ -199,7 +199,7 @@ const statRow = s => [['Fastest', s?.best ? clockTime(s.best) : '-'], ['Longest 
 const cleanStats = m => ({ best: Math.min(3600, Math.max(0, +m.best || 0)), far: Math.min(99999, Math.max(0, m.far | 0)), snipes: Math.max(0, m.snipes | 0) });
 
 // ---------- host ----------
-const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide'), format: store.get('format', 'race'), cup: null };
+const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide'), format: store.get('format', 'race'), cup: null, picks: {} };
 const POINTS = [10, 7, 5, 4, 3, 2, 1], CUP_RACES = 3, TEAM_RING = [0xff3b30, 0x0a84ff], TEAM_NAME = ['Red', 'Blue'];
 const winsOf = k => store.get('wins', {})[k] || 0;
 const playsOf = k => store.get('plays', {})[k] || 0;
@@ -269,6 +269,14 @@ function hostGot(id, m) {
     rejoin(id, k);
     return sendLobby();
   }
+  if (m.t === 'side') {
+    const p = H.players.get(id === 'host' && m.who ? m.who : id);
+    if (!p) return;
+    if (m.side === 0 || m.side === 1) H.picks[p.key] = m.side; else delete H.picks[p.key];
+    if (H.cup) delete H.cup.side[p.key];                    // a change mid-cup takes effect next race
+    sendLobby();
+    return drawLobby();
+  }
   if (m.t === 'chat') { const msg = CHAT.host(id, H.players.get(id), m); if (msg) toAll(msg); return; }
   const e = racerOf(id);
   if (m.t === 'pool') return toAll({ t: 'pool', id: e ? e.id : id, p: m.p });
@@ -335,7 +343,7 @@ function dropRacer(id) {
   sendLobby();
 }
 function sendLobby() {
-  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, course, format: H.format, round: H.cup?.round || 0, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats })) });
+  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, course, format: H.format, round: H.cup?.round || 0, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, key, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats, side: H.picks[key] ?? null })) });
 }
 const HOLD_START = 5000;
 function startGun(R) {
@@ -369,11 +377,15 @@ function hostStart() {
   if (isTeams) {
     const side = H.cup?.side || {}, who = e => e.bot ? e.id : e.key, count = [0, 0], fresh = [];
     for (const e of ents.values()) {
-      if (who(e) in side) count[e.team = side[who(e)]]++;
+      const had = !e.bot && H.picks[e.key] !== undefined ? H.picks[e.key] : side[who(e)];
+      if (had !== undefined) count[e.team = side[who(e)] = had]++;
       else fresh.push(e);
     }
     const people = fresh.filter(e => !e.bot).sort(() => Math.random() - .5);
     for (const e of [...people, ...fresh.filter(e => e.bot)]) count[side[who(e)] = e.team = count[1] < count[0] ? 1 : 0]++;
+    // Everybody on one side is no contest: one of them crosses over for this race.
+    const full = count[0] ? count[1] ? -1 : 0 : 1;
+    if (full >= 0 && count[full] > 1) { const all = [...ents.values()]; all[Math.random() * all.length | 0].team = 1 - full; }
   }
   if (H.cup) H.cup.bots = [...ents.values()].filter(e => e.bot).map(e => ({ ...e, bot: { ...e.bot } }));
   let lane = 0;
@@ -1381,9 +1393,11 @@ function drawLobby() {
     c.className = 'chip';
     c.innerHTML = `<img src="${thumb(o.skin, o.ring, o.face, o.ride)}" alt="">`;
     c.append(o.name);
+    if (teaming() && o.side != null) c.style.border = `2px solid ${teamCss(o.side)}`;
     if (o.id !== myId) { remember(o); c.onclick = () => showWho(o); }
     p.append(c);
   }
+  drawSides($('sides'), lobby.players.find(o => o.id === myId), side => toHost({ t: 'side', side }));
   $('menu').classList.toggle('crowd', lobby.players.length > 1);
   p.classList.toggle('many', lobby.players.length > 9);
   p.classList.toggle('faces', lobby.players.length > 12);
@@ -1404,6 +1418,20 @@ function fitMenu() {
 }
 addEventListener('resize', fitMenu);
 // Tapping someone in the room: ask to be friends, or (host) put them out.
+const teaming = () => (HOST ? H.format : lobby.format || 'race').startsWith('team');
+const teamCss = side => '#' + TEAM_RING[side].toString(16).padStart(6, '0');
+// Red, Blue, or leave it to chance.
+function drawSides(row, o, pick) {
+  row.hidden = !teaming() || !o;
+  if (row.hidden) return;
+  if (!row.children.length) for (const v of [0, null, 1]) row.append(Object.assign(document.createElement('button'), { textContent: v === null ? 'Random' : TEAM_NAME[v] }));
+  [0, null, 1].forEach((v, i) => {
+    const b = row.children[i];
+    b.classList.toggle('sel', (o.side ?? null) === v);
+    if (v !== null) b.style.color = teamCss(v);
+    b.onclick = () => { o.side = v; drawSides(row, o, pick); pick(v); };
+  });
+}
 function showWho(o) {
   $('who-face').src = thumb(o.skin, o.ring, o.face, o.ride);
   $('who-name').textContent = o.name;
@@ -1423,6 +1451,7 @@ function showWho(o) {
       .catch(() => { $('who-msg').textContent = 'No connection. It will send later.'; });
   };
   $('who-kick').hidden = !HOST || !o.id || o.id === 'host';
+  drawSides($('who-side'), HOST && o.id ? o : null, side => toHost({ t: 'side', side, who: o.id }));
   $('who-kick').textContent = 'Remove from room';
   $('who-kick').onclick = () => {
     if ($('who-kick').textContent !== 'Sure?') { $('who-kick').textContent = 'Sure?'; return; }
