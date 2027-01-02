@@ -180,6 +180,11 @@ h1{font-size:28px}
 #settings>*{flex-shrink:0}
 #settings>button{width:100%;max-width:440px}
 .set{display:flex;flex-direction:column;gap:8px}
+#f-close{position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top));width:48px;min-width:0;height:48px;min-height:0;padding:8px}
+#mode{width:100%;max-width:440px}
+#mode button{min-height:44px}
+#menu.joining>.panel:not(#name-panel),#menu.joining #hostRow,#menu.joining #start,#menu.joining #msg,#menu:not(.joining) #codeRow,#menu:not(.joining) #joinable,#menu:not(.joining) #hot{display:none!important}
+.duo{display:grid;grid-template-columns:2fr 3fr;gap:10px}.duo>div{display:flex;flex-direction:column;gap:inherit;min-width:0}.duo .seg button{padding-left:0;padding-right:0}
 .set h2{font-size:18px}
 .set label{display:flex;justify-content:space-between;color:#9AA0A8;font-size:14px}
 .set output{color:#ECEEF1}
@@ -253,6 +258,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 
 <div class="screen on" id="menu">
   <h1>Floatie Frenzy</h1>
+  <div class="seg" id="mode" hidden><button data-mode="host" class="sel">Host a game</button><button data-mode="join">Join a game</button></div>
   <div class="panel" id="name-panel"><input id="name" maxlength="12" placeholder="Your name"></div>
   <div class="panel"><div id="games"></div><div class="seg" id="levels" hidden></div></div>
   <div class="panel" id="lobby"><div id="players"></div></div>
@@ -263,8 +269,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
     <button id="join-btn" data-icon="wifi" aria-label="Join a game" hidden></button>
     <button id="bots" data-icon="robot" aria-label="Bots"></button>
   </div>
-  <div class="row"><button id="own" hidden>Back to my own game</button></div>
+  <div class="row"><button id="own" hidden>Leave room</button></div>
   <div id="joinable"></div>
+  <button id="hot" hidden>Find a hotspot game</button>
   <button class="go" id="back" hidden></button>
   <div class="row" id="codeRow" hidden><input id="code" placeholder="Friend's room code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" class="codein"><button id="code-go">Join</button></div>
   <button class="go" id="in-app" hidden>Open in the app</button>
@@ -329,14 +336,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="seg" id="stabs"><button data-to="controls" data-icon="tune-variant" aria-label="Controls"></button><button data-to="camera" data-icon="video" aria-label="Camera"></button><button data-to="sound" data-icon="speaker" aria-label="Sound and graphics"></button><button data-to="alerts" data-icon="bell" aria-label="Alerts"></button><button data-to="races" data-icon="trophy" aria-label="Your races"></button><button data-to="app" data-icon="download" aria-label="Updates"></button></div>
   <h1 id="set-title">Controls</h1>
   <div class="panel set" data-page="controls">
-    <label>Slide turn <output id="o-turn"></output></label><input type="range" id="turn" min="50" max="200" step="10">
-    <label>Air turn <output id="o-air"></output></label><input type="range" id="air" min="50" max="200" step="10">
+    <label>Slide turn <output id="o-turn"></output></label><input type="range" id="turn" min="30" max="200" step="10">
+    <label>Air turn <output id="o-air"></output></label><input type="range" id="air" min="30" max="200" step="10">
     <label>Hop size <output id="o-hop"></output></label><input type="range" id="hop" min="72" max="144" step="8">
     <label>Hop side</label><div class="seg" id="side"></div>
   </div>
   <div class="panel set" data-page="camera">
-    <label>Distance <output id="o-dist"></output></label><input type="range" id="dist" min="60" max="170" step="10">
-    <label>Height <output id="o-height"></output></label><input type="range" id="height" min="50" max="180" step="10">
+    <label>Distance <output id="o-dist"></output></label><input type="range" id="dist" min="60" max="260" step="10">
+    <label>Height <output id="o-height"></output></label><input type="range" id="height" min="50" max="260" step="10">
     <label>Motion</label><div class="seg" id="cam"></div>
   </div>
   <div class="panel set" data-page="sound">
@@ -358,7 +365,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   </div>
   <div class="panel set" data-page="races">
     <label>Racers <output id="o-field"></output></label><input type="range" id="field" min="2" max="12" step="1">
-    <label>Mystery boxes</label><div class="seg" id="items"></div>
+    <div class="duo"><div><label>Mystery boxes</label><div class="seg" id="items"></div></div><div><label>Bumping</label><div class="seg" id="bump"></div></div></div>
     <label>Bot skill</label><div class="seg" id="skill"></div>
     <label>Slide length</label><div class="seg" id="len"></div>
     <label>Track</label><div class="seg" id="track"></div>
@@ -408,7 +415,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="small" id="f-msg"></div>
   <div class="panel" id="f-list" hidden></div>
   <div class="row" id="f-alerts" hidden><button id="f-alert" data-icon="bell" aria-label="Alerts"></button><button id="f-google" aria-label="Google sign in">Google</button><div id="g-web" hidden></div></div>
-  <button class="go" id="f-close" data-icon="check-circle" aria-label="Done"></button>
+  <button id="f-close" data-icon="arrow-left" aria-label="Back"></button>
 </div>
 
 <div class="screen" id="invited">

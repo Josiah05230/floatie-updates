@@ -68,6 +68,7 @@ function step(T, car, input, dt, others, skill = 1) {
   car.cool = Math.max(0, car.cool - dt);
   car.stun = Math.max(0, car.stun - dt);
   car.shield = Math.max(0, (car.shield || 0) - dt);
+  car.safe = Math.max(0, (car.safe || 0) - dt);
   car.soap = Math.max(0, (car.soap || 0) - dt);
   car.event = car.took = null;
   if (car.air) {
@@ -104,11 +105,21 @@ function step(T, car, input, dt, others, skill = 1) {
     if (o === car || o.air || o.flying) continue;
     const ds = o.s - car.s, da = car.a - o.a;
     if (ds > 1.6 && ds < 14 && Math.abs(da) < .3) push += 2.5;                 // slipstream
-    if (!car.shield && Math.abs(ds) < 2.4 && Math.abs(da) < .48) {                            // bump
-      const away = Math.sign(da) || (car.id < o.id ? 1 : -1);
+    if (!car.shield && !car.safe && Math.abs(ds) < 2.4 && Math.abs(da) < .48) {               // bump
+      const away = Math.sign(da) || (car.id < o.id ? 1 : -1), level = T.bump || 0;
+      // Whoever arrives faster wins the hit; dead level, the one behind does the shoving. Each phone works out its own side of it.
+      const beaten = (o.v || car.v) - car.v + (ds < 0 ? 3 : -3) > 0;
       car.va += away * 20 * dt;
       push += (ds > 0 ? -1 : 1) * 18;
       if (!car.stun) { car.va += away * 1.4; car.stun = .3; car.event = 'bump'; }
+      if (level && beaten) {
+        const grip = (car.perk === 'anchor' ? .6 : 1) * (o.perk === 'bruiser' ? 1.3 : 1);
+        car.va = away * (level > 1 ? 5.5 : 3.2) * grip;
+        car.v *= level > 1 ? .78 : .9;
+        car.safe = 1.8; car.stun = .6; car.event = 'swept';
+        // Right off the slide: in the air, with a chance to steer back on.
+        if (level > 1 && grip >= 1 && !F.tube && car.s < T.length - 60) return launch(T, car, 9);
+      }
     }
   }
   car.v = Math.max(5, Math.min(58, car.v + push * dt));

@@ -38,7 +38,7 @@ addEventListener('unhandledrejection', e => LOG('reject ' + (e.reason?.message |
 document.addEventListener('visibilitychange', () => LOG(document.hidden ? 'hidden' : 'shown'));
 
 // ---------- settings ----------
-const DEFAULTS = { turn: 100, air: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', cam: 'Calm', items: 'On', ring: null, field: 6, skill: 'Normal', len: 'Normal', track: 'Surprise' };
+const DEFAULTS = { turn: 100, air: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', cam: 'Calm', items: 'On', ring: null, field: 6, bump: 'Medium', skill: 'Normal', len: 'Normal', track: 'Surprise' };
 const TURN = .9, AIR = 1.2;   // what 100% turn speed means, on the slide and in the air
 const cfg = { ...DEFAULTS, vol: store.get('sound', 1) ? 100 : 0, ...store.get('cfg', {}) };
 if (!('air' in store.get('cfg', {}))) cfg.air = cfg.turn;     // keeps what they had before the two were split
@@ -310,7 +310,7 @@ function take(k) {
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
 const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, ride, face, lane, bot }) => ({ id, name, skin, ring, ride, face, lane, skill: bot?.skill }));
-const raceMsg = R => ({ t: 'race', taken: R.taken && [...R.taken], game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, ents: entsMsg(R.ents) });
+const raceMsg = R => ({ t: 'race', taken: R.taken && [...R.taken], game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, bump: R.bump, ents: entsMsg(R.ents) });
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
   if (!e) return;
@@ -359,7 +359,7 @@ function hostStart() {
   const kinds = Object.keys(TRACKS), kind = TRACKS[cfg.track] ? cfg.track : kinds[Math.random() * kinds.length | 0];
   const game = GAMES[H.game] ? H.game : 'slide';
   // Last Splash needs far more slide than anyone can outlast.
-  H.race = { game, level: beatLevel, kind, ents, order: [], fallen: [], start: ents.size, seed: Math.random() * 1e9 | 0, len: game === 'last' ? 1500 : LEN[cfg.len], items: cfg.items === 'On', t0: performance.now() + 3500, last: 0, deadline: 0 };
+  H.race = { game, level: beatLevel, kind, ents, order: [], fallen: [], start: ents.size, seed: Math.random() * 1e9 | 0, len: game === 'last' ? 1500 : LEN[cfg.len], items: cfg.items === 'On', bump: ['Low', 'Medium', 'High'].indexOf(cfg.bump), t0: performance.now() + 3500, last: 0, deadline: 0 };
   MINI[game]?.host(H.race);
   // Nobody's countdown starts until every phone has built the slide (a slow or laggy one gets a few seconds).
   const R = H.race;
@@ -693,7 +693,7 @@ function gotTaken(k) {
 function startRace(m) {
   endRace();
   dropDemo();
-  const sky = pickLook(SKIES, looks.sky, lookScore()), track = makeTrack(m.seed, m.len, m.kind), world = myWorld(), group = track.mesh(clock, pickLook(SLIDES, looks.slide, lookScore()), sky, world);
+  const sky = pickLook(SKIES, looks.sky, lookScore()), track = makeTrack(m.seed, m.len, m.kind), world = myWorld(), bump = track.bump = m.bump || 0, group = track.mesh(clock, pickLook(SLIDES, looks.slide, lookScore()), sky, world);
   skyDome.set(sky);
   scene.add(group);
   race = { wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0, coins: new Set() };
@@ -903,6 +903,7 @@ function raceTick(now, dt) {
     if (me.event === 'splash') { pop('Missed!', '#ff8a8a'); spray.burst(at, 60, 0xe8fbff, 12); race.shake = .5; }
     if (me.event === 'land') { spray.burst(at, 35, 0xe8fbff, 8); if (race.wet) spray.ring(at, me.mesh.quaternion); }
     if (me.event === 'bump') race.shake = .3;
+    if (me.event === 'swept') { pop('SWEPT OFF!', '#ff8a8a'); spray.burst(at, 40, 0xe8fbff, 10); race.shake = .5; }
     if (me.event === 'item') {
       const got = useItem(me, ![...race.cars.values()].some(c => c !== me && progress(c) > progress(me)));
       pop(...ITEMS[got]);
@@ -1257,7 +1258,7 @@ function drawLobby() {
   if (HOST && window.Android && Android.busy) Android.busy(lobby.players.length > 1);
   $('bots').ariaPressed = lobby.bots;
   $('bots').classList.toggle('on', lobby.bots);
-  if (!HOST) $('msg').textContent = kicked ? 'You were removed from the room' : lobby.racing ? 'Race running, you are in the next one' : 'Waiting for the host to start';
+  if (!HOST) $('msg').textContent = kicked ? 'You were removed from the room' : lobby.racing ? 'Race running, you are in the next one' : `In ${lobby.players[0]?.name || 'the host'}'s room, waiting for the start`;
   $('start').disabled = lobby.racing;
   $('start').textContent = lobby.racing ? 'Friends are still racing...' : 'Race!';
 }
@@ -1313,7 +1314,7 @@ function drawSettings() {
     i.style.setProperty('--at', 100 * (cfg[k] - i.min) / (i.max - i.min) + '%');
     $('o-' + k).textContent = cfg[k] + (k === 'field' ? '' : k === 'hop' ? ' px' : '%');
   }
-  for (const [k, options] of [['side', ['Left', 'Right']], ['gfx', ['Sharp', 'Smooth']], ['cam', ['Calm', 'Lively']], ['items', ['On', 'Off']], ['skill', Object.keys(SKILL)], ['len', Object.keys(LEN)], ['track', ['Surprise', ...Object.keys(TRACKS)]]]) {
+  for (const [k, options] of [['side', ['Left', 'Right']], ['gfx', ['Sharp', 'Smooth']], ['cam', ['Calm', 'Lively']], ['items', ['On', 'Off']], ['bump', ['Low', 'Medium', 'High']], ['skill', Object.keys(SKILL)], ['len', Object.keys(LEN)], ['track', ['Surprise', ...Object.keys(TRACKS)]]]) {
     $(k).textContent = '';
     for (const o of options) {
       const b = Object.assign(document.createElement('button'), { textContent: o, className: cfg[k] === o ? 'sel' : '' });
@@ -1405,6 +1406,20 @@ $('nv-no').onclick = () => $('newver').classList.remove('on');
 const askedAlerts = on => { store.set('askedAlerts', true); $('askal').classList.remove('on'); LOG('alerts asked ' + (on ? 'yes' : 'no')); if (on) Android.alerts(true); };
 $('al-yes').onclick = () => askedAlerts(true);
 $('al-no').onclick = () => askedAlerts(false);
+// Nothing scrolls, so a screen with more on it than this phone can hold is drawn smaller.
+const fit = () => document.querySelectorAll('.screen.on').forEach(el => {
+  const kids = [...el.children].filter(c => getComputedStyle(c).position === 'static' || getComputedStyle(c).position === 'relative');
+  for (const c of kids) c.style.zoom = '';
+  const shown = kids.filter(c => c.offsetParent);
+  if (!shown.length) return;
+  const pad = parseFloat(getComputedStyle(el).paddingBottom), top = shown[0].getBoundingClientRect().top;
+  const used = shown[shown.length - 1].getBoundingClientRect().bottom - top, room = el.getBoundingClientRect().bottom - pad - Math.max(top, 0);
+  if (used > room + 1) for (const c of kids) c.style.zoom = Math.max(.6, room / used);
+});
+let fitting = 0;
+const refit = () => { fitting ||= requestAnimationFrame(() => { fitting = 0; fit(); }); };
+new MutationObserver(refit).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+addEventListener('resize', refit);
 applyCfg();
 $('again').onclick = () => race ? leavePool() : show('menu');
 $('splash').onclick = () => show(null);
@@ -1480,8 +1495,14 @@ $('join').onclick = () => { $('joiner').classList.remove('on'); $('msg').textCon
 window.onJoinFail = () => { $('msg').textContent = "No game found. Join the host's hotspot in WiFi settings first, then try again."; };
 // Online: type a friend's code instead of opening their link.
 $('codeRow').hidden = !(HOST && (ONLINE || window.Android));
-$('join-btn').hidden = $('join').hidden;     // the code box is on the front screen; this is only the hotspot
-$('join-btn').onclick = () => $('joiner').classList.add('on');
+// Hosting and joining are two separate views of the front screen, for anyone who can do both.
+$('mode').hidden = $('codeRow').hidden;
+$('hot').hidden = $('join').hidden || $('mode').hidden;
+$('hot').onclick = () => $('join').onclick();
+for (const b of $('mode').children) b.onclick = () => {
+  for (const o of $('mode').children) o.classList.toggle('sel', o === b);
+  $('menu').classList.toggle('joining', b.dataset.mode === 'join');
+};
 $('join-close').onclick = () => $('joiner').classList.remove('on');
 // Typing a code: shown in capitals, spaces and dashes dropped, and it goes on the last character.
 function codeInput(el, length, go) {
@@ -1527,6 +1548,7 @@ function drawFriends() {
   // Friends with a game open right now: one tap on the front screen puts you in it.
   // Not offered once someone is in your room: hosting a group, you do not want to wander off to another.
   const open = HOST && lobby.players.length < 2 ? Object.entries(friends).filter(([uid]) => live[uid]?.playing && live[uid].room && live[uid].room !== ROOM).slice(0, 2) : [];
+  $('mode').lastElementChild.textContent = open.length ? `Join a game (${open.length})` : 'Join a game';
   $('joinable').replaceChildren(...open.map(([uid, f]) => Object.assign(document.createElement('button'), { textContent: 'Join ' + f.name, onclick: () => join(live[uid].room) })));
   const list = $('f-list');
   $('f-code').textContent = code || '......';

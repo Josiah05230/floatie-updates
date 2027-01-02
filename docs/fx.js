@@ -221,6 +221,7 @@ const SOUND = (() => {
       if (e === 'hop') tone(240, 620, .18, 'square', .08);
       if (e === 'land') tone(200, 70, .15);
       if (e === 'bump') tone(140, 50, .2, 'sawtooth', .12);
+      if (e === 'swept') tone(320, 60, .45, 'sawtooth', .16);
       if (e === 'splash') tone(500, 60, .6, 'sawtooth', .12);
       if (e === 'snipe') [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, f, .2, 'triangle'), i * 80));
       if (e === 'coin') tone(1320, 1760, .09, 'square', .05);
