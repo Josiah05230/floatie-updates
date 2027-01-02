@@ -136,8 +136,12 @@ button[hidden]{display:none}
 #menu.crowd #players{display:grid;grid-template-columns:repeat(3,1fr)}
 #menu.crowd .chip{font-size:12px;gap:4px;padding:3px 5px}
 #menu.crowd .chip img{width:22px;height:22px}
-#rlist.two{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;grid-template-rows:repeat(6,auto)}
-#rlist.two li{padding:6px 8px;font-size:13px}
+#menu.crowd #players.many{grid-template-columns:repeat(4,1fr)}
+#menu.crowd #players.faces{grid-template-columns:repeat(8,1fr);gap:4px}
+#menu.crowd #players.faces .chip{font-size:0;justify-content:center;padding:3px 0}
+#rlist.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-flow:column;grid-template-rows:repeat(6,auto)}
+#rlist.two li{padding:6px 8px;font-size:13px;gap:6px}
+#rlist.two li span:first-child{overflow:hidden;text-overflow:ellipsis}
 #chat{position:relative}
 #chat-drawer{position:absolute;left:-1px;right:-1px;bottom:100%;margin-bottom:6px;z-index:3;background:#151619;border:1px solid #33363C;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:6px}
 @media (max-height:720px){

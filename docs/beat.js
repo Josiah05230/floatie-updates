@@ -2,7 +2,7 @@
 // The course comes from the seed, so every phone has the same one; only jumps are sent.
 'use strict';
 (() => {
-  const UNIT = 6.5, GAP = 2.4, AIR = .95;          // metres per beat, lane width, beats per hop
+  const UNIT = 6.5, GAP = 2.4, LANES = 7, AIR = .95;          // metres per beat, lane width, beats per hop
   const SONGS = {
     'Level 1': { beats: 64, bpm: 96, every: [2, 4], arch: .2, root: 262, sky: 0x9fdcff },
     'Level 2': { beats: 96, bpm: 116, every: [2, 3], arch: .35, root: 294, sky: 0xffc9a8 },
@@ -98,7 +98,7 @@
   MINI.beat = {
     start(m) {
       const C = course(m.seed, m.level), n = m.ents.length;
-      miniStart(m, river(C, n));
+      miniStart(m, river(C, Math.min(n, LANES)));
       race.C = C;
       race.level = m.level;
       race.me = { from: null, duck: -9, queued: false, next: 0, hits: 0, hurt: -9, jumps: 0 };
@@ -106,7 +106,8 @@
       played = 0;
       // Your own floatie in the middle lane, the others alongside.
       const order = m.ents.map(e => e.id).sort((a, b) => (b === myId) - (a === myId));
-      order.forEach((id, i) => { race.cars.get(id).lane = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * GAP; });
+      race.queue = order.map(id => race.cars.get(id));
+      race.queue.forEach((c, i) => { c.lane = i < LANES ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) * GAP : null; });
       m.ents.forEach((e, i) => { if (e.id.startsWith('bot')) race.cars.get(e.id).fails = fails(C, m.seed, i, e.skill); });
       if (m.in < 0) while (race.me.next < C.blocks.length && C.blocks[race.me.next].b < beatAt(C, -m.in / 1000)) race.me.next++;
       skyDome.set(SKIES[0]);
@@ -140,6 +141,12 @@
       u.stripes.forEach((s, i) => { s.position.z = ((i * 5 - scroll) % 120 + 120) % 120 - 15; });
       u.blocks.forEach((o, i) => { const z = (C.blocks[i].b - b) * UNIT; o.visible = z > -8 && z < 110; o.position.z = z; });
       u.finish.position.z = (C.song.beats - b) * UNIT;
+      // A big room shows seven at a time: when one drops out, the next takes the lane.
+      for (const c of race.queue) {
+        if (c.lane === null || !(c.gone || (c.id === myId && race.out))) continue;
+        const next = race.queue.find(o => o.lane === null && !o.gone);
+        if (next) { next.lane = c.lane; c.lane = null; }
+      }
       for (const c of race.cars.values()) {
         let from = null, ducked = -9, hurt = -9;
         if (c.id === myId) ({ from, duck: ducked, hurt } = me);
@@ -153,7 +160,7 @@
         // News of another player's hop arrives late, part way up: ease to it instead of jumping there.
         c.y = c.id === myId ? hopY(b, from) : (c.y || 0) + (hopY(b, from) - (c.y || 0)) * Math.min(1, dt * 18);
         const y = c.y;
-        c.mesh.visible = !out;
+        c.mesh.visible = !out && c.lane !== null;
         c.mesh.position.set(c.lane, y + Math.sin(clock.value * 9 + c.lane) * .05, 0);
         c.mesh.rotation.set(0, Math.PI, 0);
         c.mesh.scale.set(low ? 1.15 : 1, low ? .45 : 1, 1);

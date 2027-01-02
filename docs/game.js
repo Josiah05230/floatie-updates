@@ -1031,14 +1031,19 @@ function showResults(order) {
   miniEnd();
   $('quit').textContent = 'Done';
   $('rlist').textContent = '';
+  const ROWS = 18, mine = order.findIndex(o => o.id === myId), top = order.length > ROWS ? ROWS - 1 : ROWS;
   order.forEach((o, i) => {
+    // A big room shows the top places and yours.
+    if (order.length > ROWS && (mine >= top ? i >= top - 1 && i !== mine : i >= top)) return;
     const li = document.createElement('li');
     li.className = o.id === myId ? 'me' : '';
     li.append(Object.assign(document.createElement('span'), { textContent: `${ordinal(i + 1)}  ${o.name}` }), Object.assign(document.createElement('span'), { textContent: o.score || clockTime(o.time) }));
     li.firstChild.style.whiteSpace = 'pre';
     $('rlist').append(li);
   });
+  if (order.length > ROWS) $('rlist').append(Object.assign(document.createElement('li'), { textContent: `+${order.length - top} more` }));
   $('rlist').classList.toggle('two', order.length > 6);
+  $('rlist').style.gridTemplateRows = order.length > 12 ? `repeat(${Math.ceil(Math.min(ROWS, order.length) / 2)},auto)` : '';
   $('rtitle').textContent = order[0]?.id === myId ? 'You win!' : 'Results';
   show('results');
   // Wins arrive right after the results.
@@ -1180,6 +1185,8 @@ function drawLobby() {
     p.append(c);
   }
   $('menu').classList.toggle('crowd', lobby.players.length > 1);
+  p.classList.toggle('many', lobby.players.length > 15);
+  p.classList.toggle('faces', lobby.players.length > 28);
   // The app must not reload for an update while friends are here.
   if (HOST && window.Android && Android.busy) Android.busy(lobby.players.length > 1);
   $('bots').ariaPressed = lobby.bots;

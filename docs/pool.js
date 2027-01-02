@@ -2,8 +2,10 @@
 // Each phone moves its own floatie; the host moves the bots.
 'use strict';
 (() => {
-  const START = 21, REACH = 2.9;
-  const radius = t => Math.max(3.5, START - Math.max(0, t - 8) * .22);
+  const REACH = 2.9;
+  let START = 21;                                 // set for each game by how many are in it
+  const grow = n => { START = Math.max(21, n * .8); };
+  const radius = t => Math.max(3.5, START - Math.max(0, t - 8) * .22 * START / 21);
   const spot = (i, n) => { const a = i / n * Math.PI * 2; return { x: Math.sin(a) * START * .65, z: Math.cos(a) * START * .65, vx: 0, vz: 0, h: a + Math.PI, cool: 0 }; };
 
   function paddle(o, ix, iz, dash, dt) {
@@ -76,6 +78,7 @@
     start(m) {
       pull = null;
       miniStart(m, arena());
+      grow(m.ents.length);
       m.ents.forEach((e, i) => { race.cars.get(e.id).o = spot(i, m.ents.length); });
       if (m.at) Object.assign(race.cars.get(myId).o, { x: m.at[0], z: m.at[1] });
       // A ring on the water so you can find yourself.
@@ -135,7 +138,7 @@
     msg(m) {
       for (const id in m.all) { const c = race.cars.get(id); if (c && id !== myId) c.net = m.all[id]; }
     },
-    host(R) { let i = 0; for (const e of R.ents.values()) { e.o = spot(i++, R.ents.size); e.state = report(e.o); } },
+    host(R) { grow(R.ents.size); let i = 0; for (const e of R.ents.values()) { e.o = spot(i++, R.ents.size); e.state = report(e.o); } },
     hostTick(R, now, dt) {
       const t = (now - R.t0) / 1000, r = radius(t);
       for (const e of R.ents.values()) {
