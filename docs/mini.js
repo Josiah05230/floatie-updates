@@ -10,6 +10,8 @@ const KIT = (() => {
   const lit = color => new THREE.MeshLambertMaterial({ color });
   const plain = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity });
   const group = () => { const g = new THREE.Group(); g.userData.dispose = () => {}; return g; };
+  // A Blender piece (tools/models.py) in a given colour and size.
+  const prop = (name, colour = 0xffffff, x = 1, y = x, z = x) => { const m = RACERS.model('prop_' + name, colour); m.scale.set(x, y, z); return m; };
   function sea(g, y = -2) {
     const m = add(g, new THREE.CircleGeometry(400, 32), plain(0x1f86b8), 0, y);
     m.rotation.x = -Math.PI / 2;
@@ -66,5 +68,5 @@ const KIT = (() => {
   const dropped = (id) => { const c = race.cars.get(id); return c.gone || (id === myId && race.out); };
   const left = () => [...race.cars.keys()].filter(id => !dropped(id)).length;
   const drag = () => p;
-  return { drag, add, lit, plain, group, sea, over, touch, stick, keys, face, stand, dropped, left };
+  return { drag, add, lit, plain, group, prop, sea, over, touch, stick, keys, face, stand, dropped, left };
 })();

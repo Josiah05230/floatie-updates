@@ -179,8 +179,9 @@ function riverScene(T, time, pts, rand, hoop) {
   banner.position.y = 8;
   gate.add(banner);
   for (const x of [-H - 1.2, H + 1.2]) {
-    const post = new THREE.Mesh(own(new THREE.CylinderGeometry(.5, .6, 10, 12)), shiny({ color: 0xffd23f }));
-    post.position.set(x, 4, 0);
+    const post = RACERS.model('prop_post', 0xffd23f);
+    post.scale.set(.6, 10, .6);
+    post.position.set(x, -1, 0);
     gate.add(post);
   }
   gate.position.copy(start.p);
@@ -191,11 +192,9 @@ function riverScene(T, time, pts, rand, hoop) {
   const facing = lift => (d, o) => { d.position.copy(T.surface(o.s, o.a, lift)); d.lookAt(d.position.clone().add(T.at(o.s).fwd)); };
   const nearFade = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'void main() {\n  if (vFogDepth < 10.) discard;'); }; return own(m); };
   const rings = hoopParts(hoop).map(([geo, mat]) => many(geo, nearFade(mat), T.boosts, facing(1.3)));
-  const buoys = [
-    many(new THREE.SphereGeometry(.8, 16, 12), shiny({ color: 0xff4040 }), T.buoys, facing(.6)),
-    many(new THREE.ConeGeometry(.3, .9, 10), shiny({ color: 0xffd23f }), T.buoys, facing(1.7)),
-  ];
-  const coins = many(new THREE.CylinderGeometry(.55, .55, .14, 20).rotateX(Math.PI / 2), shiny({ color: 0xffc81e, metalness: .6, roughness: .25, emissive: 0x6b4a00 }), T.coins, facing(.9));
+  const blender = (name, list, place) => { const m = RACERS.model('prop_' + name, 0xffffff); return many(m.geometry, m.material, list, place); };
+  const buoys = [blender('buoy', T.buoys, (d, o) => { facing(0)(d, o); d.scale.setScalar(1.5); })];
+  const coins = blender('coin', T.coins, (d, o) => { facing(.9)(d, o); d.scale.setScalar(1.15); });
   const hoopsGone = new Set(), coinsGone = new Set();
   group.userData.takeRing = i => hoopsGone.add(i);
   group.userData.takeCoin = i => coinsGone.add(i);

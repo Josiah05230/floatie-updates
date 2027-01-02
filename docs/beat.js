@@ -49,10 +49,9 @@
       const o = new THREE.Group();
       if (k.arch) {
         box(wide, .9, .9, 0xff3d9a, 0, 2.5, 0, o);
-        for (const s of [-1, 1]) box(.7, 3, .9, 0xff3d9a, s * wide / 2, 1.2, 0, o);
+        for (const s of [-1, 1]) { const post = KIT.prop('post', 0xff3d9a, .45, 3, .45); post.position.set(s * wide / 2, -.3, 0); o.add(post); }
       } else {
-        const log = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, wide, 14), new THREE.MeshLambertMaterial({ color: 0x9a5b2e }));
-        log.rotation.z = Math.PI / 2;
+        const log = KIT.prop('log', 0xffffff, wide, 1.2, 1.2);
         log.position.y = .35;
         o.add(log);
       }

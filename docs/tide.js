@@ -78,9 +78,9 @@
     const rim = KIT.lit(0xffffff);
     for (const s of [-1, 1]) KIT.add(g, new THREE.BoxGeometry(.3, .8, ROWS), rim, s * (W / 2 + .15), 0);
     KIT.add(g, new THREE.BoxGeometry(W + .6, .8, .3), rim, 0, 0, ROWS / 2 + .15);
-    const geo = new THREE.BoxGeometry(.9, .6, .9), mats = COLORS.map(KIT.lit);
-    const blocks = Array.from({ length: W * ROWS + 4 }, () => KIT.add(g, geo, mats[0]));
-    Object.assign(g.userData, { blocks, mats });
+    const block = COLORS.map(c => KIT.prop('block', c));
+    const blocks = Array.from({ length: W * ROWS + 4 }, () => { const b = block[0].clone(); b.rotation.x = -Math.PI / 2; b.scale.setScalar(.94); g.add(b); return b; });
+    Object.assign(g.userData, { blocks, block });
     return g;
   }
 
@@ -106,7 +106,7 @@
       const height = top < 0 ? 0 : ROWS - top;
       if (race.cars.has(myId) && now - race.sent > 150) { race.sent = now; toHost({ t: 'mini', s: [height, T.sent] }); }
       let n = 0;
-      const show = (i, j, color) => { const b = u.blocks[n++]; b.visible = true; b.material = u.mats[color]; b.position.set(i - (W - 1) / 2, 0, j - (ROWS - 1) / 2); };
+      const show = (i, j, color) => { const b = u.blocks[n++]; b.visible = true; b.geometry = u.block[color].geometry; b.position.set(i - (W - 1) / 2, 0, j - (ROWS - 1) / 2); };
       T.board.forEach((row, j) => row.forEach((c, i) => { if (c !== null) show(i, j, c); }));
       if (T.piece && !race.out) for (const [i, j] of T.piece.cells) show(T.piece.x + i, T.piece.y + j, T.piece.color);
       while (n < u.blocks.length) u.blocks[n++].visible = false;

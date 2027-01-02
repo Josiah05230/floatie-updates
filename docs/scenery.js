@@ -306,11 +306,12 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   const gone = new THREE.Matrix4().makeScale(0, 0, 0);
   // A hoop someone has swum through is gone for everybody.
   group.userData.takeRing = i => rings.forEach(m => { if (m) { m.setMatrixAt(i, gone); m.instanceMatrix.needsUpdate = true; } });
-  many(new THREE.SphereGeometry(.8, 20, 14), shiny({ color: 0xff4040 }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, .7)));
-  many(new THREE.TorusGeometry(.8, .24, 10, 24), shiny(), buoys, (d, b) => { d.position.copy(surface(b.s, b.a, .7)); d.rotation.x = Math.PI / 2; });
-  many(new THREE.ConeGeometry(.25, .7, 10), shiny({ color: 0xffd23f }), buoys, (d, b) => d.position.copy(surface(b.s, b.a, 1.7)));
-  const gold = many(new THREE.CylinderGeometry(.55, .55, .14, 20).rotateX(Math.PI / 2), shiny({ color: 0xffc81e, metalness: .6, roughness: .25, emissive: 0x6b4a00 }), coins, (d, c) => {
+  // Buoys and coins are the Blender props (tools/models.py).
+  const blender = (name, list, place, colour = 0xffffff) => { const m = RACERS.model('prop_' + name, colour); return many(m.geometry, m.material, list, place); };
+  blender('buoy', buoys, (d, b) => { d.position.copy(surface(b.s, b.a, .05)); d.scale.setScalar(1.5); d.lookAt(d.position.clone().add(at(b.s).fwd)); });
+  const gold = blender('coin', coins, (d, c) => {
     d.position.copy(surface(c.s, c.a, .9));
+    d.scale.setScalar(1.15);
     d.lookAt(d.position.clone().add(at(c.s).fwd));
   });
   group.userData.takeCoin = i => { gold.setMatrixAt(i, gone); gold.instanceMatrix.needsUpdate = true; };
@@ -405,28 +406,13 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   many(landGeo(10, 28, (k, a, x, z) => -((1 - k) ** 1.3) * (1.6 + rough(x * 4, z * 4)), a => .75 + rough(Math.cos(a) * 2 + 2, Math.sin(a) * 2) * .6,
     (k, y, x, z) => new THREE.Color(0x9b7653).offsetHSL(0, 0, (rough(y * 4, x * 5) - .6) * .25)),
     own(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })), isles, put(-.02, 1.5));
-  many(new THREE.CylinderGeometry(.08, .15, 1.6, 8), trunk, isles, put(.9, 1.2));
-  const frond = new THREE.SphereGeometry(1, 12, 6);
-  frond.scale(1, .1, .3); frond.translate(.8, 0, 0);
-  for (let k = 0; k < 5; k++) many(frond.clone(), leaf, isles, (d, o) => { put(1.9, .95)(d, o); d.rotation.set(0, o.turn + k * 1.26, -.3, 'YXZ'); });
+  blender('palm', isles, put(0, .55));
   many(new THREE.SphereGeometry(1, 24, 18), shiny(), airships, put(1.2, 1, 1.15, 1), (o, i) => PARTY[i % 6]);
   many(new THREE.TorusGeometry(1, .09, 8, 32), shiny(), airships, (d, o) => { put(1.2, 1.01)(d, o); d.rotation.x = Math.PI / 2; });
   for (const a of [0, Math.PI / 2]) many(new THREE.TorusGeometry(1, .07, 8, 40), shiny(), airships, (d, o) => { put(1.2, 1, 1.15, 1)(d, o); d.rotation.y = a + o.turn; });
-  many(new THREE.BoxGeometry(.45, .35, .45), trunk, airships, put(-.35, 1));
-  const yellow = shiny({ color: 0xffd42a, roughness: .25 });
-  many(new THREE.SphereGeometry(1, 24, 18), yellow, ducks, put(0, 1.2, .8, 1.4));
-  many(new THREE.SphereGeometry(1, 24, 18), yellow, ducks, (d, o) => { put(1, .65)(d, o); d.position.x += Math.sin(o.turn) * o.r * .8; d.position.z += Math.cos(o.turn) * o.r * .8; });
-  many(new THREE.ConeGeometry(.35, .7, 12), shiny({ color: 0xff7b1c }), ducks, (d, o) => {
-    put(.95, 1)(d, o); d.position.x += Math.sin(o.turn) * o.r * 1.6; d.position.z += Math.cos(o.turn) * o.r * 1.6; d.rotation.set(Math.PI / 2, o.turn, 0, 'YXZ');
-  });
-  const ball = new THREE.SphereGeometry(1, 30, 20).toNonIndexed(), bc = [];
-  for (let i = 0; i < ball.attributes.position.count; i += 3) {
-    const x = [0, 1, 2].reduce((s, k) => s + ball.attributes.position.getX(i + k), 0), z = [0, 1, 2].reduce((s, k) => s + ball.attributes.position.getZ(i + k), 0);
-    const c = new THREE.Color([0xff4040, 0xffffff, 0x2f8fe0, 0xffffff, 0xffd23f, 0xffffff][(Math.atan2(z, x) / (Math.PI * 2) + .5) * 6 % 6 | 0]);
-    for (let k = 0; k < 3; k++) bc.push(c.r, c.g, c.b);
-  }
-  ball.setAttribute('color', new THREE.Float32BufferAttribute(bc, 3));
-  many(ball, trim, balls, put(0, .8));
+  blender('crate', airships, put(-.55, .45));
+  blender('duck', ducks, (d, o) => { put(-.2, 2.3)(d, o); d.rotation.set(0, o.turn + Math.PI, 0); });
+  blender('ball', balls, put(0, .8));
 
   // The sea far below, with ripples and sparkle.
   const seaMat = own(new THREE.ShaderMaterial({
@@ -464,14 +450,8 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   for (let v = 0; v < 4; v++) many(isleGeo(v * 11 + 3, 0xf3d68c, 0x48b85a, 0x2f9a4c), painted, land.filter((_, i) => i % 4 === v),
     (d, o) => { at0(.02, 1.35, 1.1)(d, o); d.rotation.y = o.y * 20; });
   // palms and boulders on them
-  const palm = new THREE.SphereGeometry(1, 10, 6);
-  palm.scale(1, .09, .28); palm.translate(.85, 0, 0);
-  for (const away of [.18, -.3]) {
-    many(new THREE.CylinderGeometry(.035, .065, .8, 7), trunk, land, at0(.85, 1, 1, 1, away));
-    for (let k = 0; k < 6; k++) many(palm.clone(), leaf, land, (d, o) => { at0(1.25, .42, .42, .42, away)(d, o); d.rotation.set(0, k * 1.047 + o.y * 5, -.32, 'YXZ'); });
-  }
-  palm.dispose();
-  many(new THREE.IcosahedronGeometry(1, 0), own(new THREE.MeshLambertMaterial({ color: 0x8d8f99, flatShading: true })), land, at0(.16, .17, .13, .2, .6));
+  for (const away of [.18, -.3]) blender('palm', land, at0(.4, .34, .34, .34, away));
+  blender('rock', land, at0(.08, .2, .18, .2, .6));
   const peaks = spread(40, 800, 1150), far = new THREE.Color(sky.sea).lerp(new THREE.Color(sky.top), .55);
   for (let v = 0; v < 3; v++) many(peakGeo(v * 13 + 1, far.clone().offsetHSL(0, 0, -.08), far, far.clone().lerp(new THREE.Color(0xffffff), .7)), painted, peaks.filter((_, i) => i % 3 === v),
     (d, o) => { d.position.set(o.x, ground - 3, o.z); d.scale.set(o.r * 10, o.r * 8, o.r * 10); d.rotation.y = o.y * 7; });
@@ -481,9 +461,9 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   // Puffy clouds at many heights.
   const puffs = [];
   for (const o of spread(55, 90, 900)) for (let k = 0; k < 5; k++)
-    puffs.push({ x: o.x + (k - 2) * o.r * .65, y: ground + 45 + o.y * (pts[0].p.y - ground) + (k === 2 ? o.r * .22 : 0), z: o.z + rand() * 6, r: o.r * (k === 2 ? .7 : .45 + rand() * .15) });
-  many(new THREE.SphereGeometry(1, 14, 10), own(new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(sky.low).multiplyScalar(.45), transparent: true, opacity: .93 })),
-    puffs, (d, o) => { d.position.set(o.x, o.y, o.z); d.scale.set(o.r, o.r * .62, o.r * .8); });
+    if (k === 2) puffs.push({ x: o.x, y: ground + 45 + o.y * (pts[0].p.y - ground), z: o.z + rand() * 6, r: o.r * .8, turn: rand() * 7 });
+  many(RACERS.model('prop_cloud', 0xffffff).geometry, own(new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(sky.low).multiplyScalar(.45), transparent: true, opacity: .93 })),
+    puffs, (d, o) => { d.position.set(o.x, o.y, o.z); d.scale.set(o.r, o.r, o.r * .9); d.rotation.y = o.turn * .1; });
 
   // Splash pool, and gates at the start and finish.
   const end = at(length), pool = poolSpot(T).p;
@@ -510,36 +490,19 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
     group.add(back);
   }
   if (T.faces?.length) showOff(T.faces);
-  // Their faces everywhere: billboards by the run, giant balloon heads and a face on every buoy.
+  // Random selfies on framed boards beside the run. Each face appears once; no face, no board.
   function showOff(urls) {
-    const maps = urls.map(u => RACERS.face(u).tag.map);
-    const clear = (p, gap) => !pts.some(o => o.p.distanceToSquared(p) < gap * gap);
-    const beside = (s, side, off, up) => { const F = at(s); return F.p.clone().addScaledVector(F.right, side * off).addScaledVector(F.up, up); };
-    const head = (k, size, pos) => {
-      const s = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: maps[k % maps.length], alphaTest: .5 })));
-      s.position.copy(pos);
-      s.scale.set(size, size, 1);
-      group.add(s);
-      return s;
-    };
-    for (let s = 55, n = 0; s < length - 30; s += 75, n++) {
-      const pos = beside(s, n % 2 ? 1 : -1, 10, 4);
-      if (!clear(pos, 7)) continue;
-      const board = add(new THREE.CircleGeometry(3.3, 32), own(new THREE.MeshBasicMaterial({ map: maps[n % maps.length], alphaTest: .5, side: THREE.DoubleSide })));
+    urls.forEach((url, n) => {
+      const F = at(length * (n + .5 + Math.random() * .4 - .2) / urls.length);
+      const pos = F.p.clone().addScaledVector(F.right, (Math.random() < .5 ? -1 : 1) * 11).addScaledVector(F.up, 4);
+      if (pts.some(o => o.p.distanceToSquared(pos) < 49)) return;
+      const board = add(new THREE.CircleGeometry(2.8, 32), own(new THREE.MeshBasicMaterial({ map: RACERS.face(url).tag.map, alphaTest: .5, side: THREE.DoubleSide })));
       board.position.copy(pos);
-      board.lookAt(pos.clone().sub(at(s).fwd));
-      add(new THREE.TorusGeometry(3.3, .3, 8, 40), shiny({ color: 0xffd23f })).position.copy(pos);
+      board.lookAt(pos.clone().sub(F.fwd));
+      add(new THREE.TorusGeometry(2.8, .26, 8, 40), shiny({ color: 0xffd23f })).position.copy(pos);
       group.children.at(-1).quaternion.copy(board.quaternion);
-      add(new THREE.CylinderGeometry(.22, .22, 9, 8), shiny({ color: 0xf4f7fb })).position.copy(pos).y -= 7.6;
-    }
-    for (let s = 130, n = 0; s < length; s += 190, n++) {
-      const pos = beside(s, n % 2 ? -1 : 1, 30, 8);
-      if (!clear(pos, 14)) continue;
-      const balloon = head(n + 1, 16, pos), y = pos.y;
-      balloon.onBeforeRender = () => { balloon.position.y = y + Math.sin(performance.now() / 900 + n) * 1.2; };
-      add(new THREE.CylinderGeometry(.08, .08, 14, 6), matte(0x333740)).position.copy(pos).y -= 14.6;
-    }
-    buoys.forEach((b, n) => head(n, 1.7, surface(b.s, b.a, 2.4)));
+      add(new THREE.CylinderGeometry(.22, .22, 9, 8), shiny({ color: 0xf4f7fb })).position.copy(pos).y -= 7.3;
+    });
   }
   return group;
 }

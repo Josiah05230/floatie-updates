@@ -94,7 +94,8 @@
       return m;
     });
     const bricks = solo ? Array.from({ length: COLS * ROWS }, (_, k) => {
-      const q = brick(k), m = new THREE.Mesh(new THREE.BoxGeometry(q.hx * 2, 1, q.hz * 2), new THREE.MeshLambertMaterial({ color: HUES[k / COLS | 0] }));
+      const q = brick(k), m = KIT.prop('block', HUES[k / COLS | 0], q.hx * 2, q.hz * 2, 1.4);
+      m.rotation.x = -Math.PI / 2;
       m.position.set(q.x, .5, q.z);
       g.add(m);
       return m;
@@ -102,12 +103,7 @@
     g.userData = { walls, bricks, dispose() {} };
     return g;
   }
-  const beachBall = () => {
-    const g = new THREE.SphereGeometry(R, 18, 12), c = [], p = g.attributes.position, cols = [0xff4d4d, 0xffffff, 0x3f8cff, 0xffffff, 0xffd23f, 0xffffff].map(h => new THREE.Color(h));
-    for (let i = 0; i < p.count; i++) { const k = cols[Math.floor((Math.atan2(p.getZ(i), p.getX(i)) + Math.PI) / (Math.PI / 3)) % 6]; c.push(k.r, k.g, k.b); }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  };
+  const beachBall = () => KIT.prop('ball', 0xffffff, R);
 
   let drag = null, want = 0;
   addEventListener('pointerdown', e => { if (race?.game === 'paddle' && !e.target.closest('button, .screen')) drag = { id: e.pointerId, x: e.clientX }; });
@@ -134,7 +130,7 @@
       race.lives = {};
       for (const e of m.ents) {
         const s = lines.find(l => l.id === e.id), car = race.cars.get(e.id);
-        car.bar = new THREE.Mesh(new THREE.BoxGeometry(width(s) * 2, .7, .6), new THREE.MeshLambertMaterial({ color: e.team != null ? TEAM_RING[e.team] : e.ring || RACERS.colours[lines.indexOf(s) % RACERS.colours.length] }));
+        car.bar = KIT.prop('paddle', e.team != null ? TEAM_RING[e.team] : e.ring || RACERS.colours[lines.indexOf(s) % RACERS.colours.length], width(s) * 2, .9, .7);
         car.bar.rotation.y = s.th;
         race.group.add(car.bar);
         car.mesh.scale.setScalar(.9);

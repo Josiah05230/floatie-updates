@@ -61,12 +61,9 @@ function boxMesh(id, gold) {
     for (const x of [-.48, .48]) { add(new THREE.BoxGeometry(.16, .68, 1), band, x, -.22); add(new THREE.CylinderGeometry(.5, .5, .16, 18, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), band, x, .1); }
     add(new THREE.BoxGeometry(.26, .32, .1), band, 0, .06, .5);
   } else {
-    const paper = glossy(main || 0x8f45ff), ribbon = glossy(trim || 0xffd23f);
-    add(new THREE.BoxGeometry(1.1, .95, 1.1), paper, 0, -.12);
-    add(new THREE.BoxGeometry(1.24, .26, 1.24), paper, 0, .43);
-    add(new THREE.BoxGeometry(.24, 1.24, 1.27), ribbon, 0, .03);
-    add(new THREE.BoxGeometry(1.27, 1.24, .24), ribbon, 0, .03);
-    for (const s of [-1, 1]) add(new THREE.TorusGeometry(.22, .09, 8, 18), ribbon, s * .22, .76).rotation.z = s * -.6;
+    const gift = RACERS.model('prop_gift', main || 0x8f45ff);
+    gift.scale.setScalar(.75);
+    g.add(gift);
   }
   // A soft glow so it reads from far off.
   add(new THREE.SphereGeometry(1.2, 16, 12), new THREE.MeshBasicMaterial({ color: gold ? 0xffd23f : 0xc89bff, transparent: true, opacity: gold ? .35 : .16, side: THREE.BackSide, depthWrite: false }));
@@ -87,6 +84,7 @@ function hoopParts(id) {
     const flames = (n, r, h, turn) => roundRing(n, r, i => new THREE.ConeGeometry(.22, h * (i % 2 ? .65 : 1), 8).translate(0, h * .35, 0)).rotateZ(turn);
     return [[new THREE.TorusGeometry(1.3, .18, 10, 32), flat(0xff4a1c)], [flames(18, 1.35, .85, 0), flat(0xff7a1a)], [flames(18, 1.3, .5, .17), flat(0xffe14d)], halo(0xff7a1a)];
   }
-  return [[new THREE.TorusGeometry(1.3, .17, 12, 40), flat(0x47e0ff)], [new THREE.TorusGeometry(1.02, .07, 8, 40), flat(0xffffff)],
-    [roundRing(8, 1.55, () => star(.34, .14)), flat(0xffe14d)], halo(0x47e0ff)];
+  // The everyday hoop is the Blender one (instancing clones it, since callers own what they get).
+  const hoop = RACERS.model('prop_hoop', 0x47e0ff);
+  return [[hoop.geometry.clone().scale(1.3, 1.3, 1.3), hoop.material.clone()], halo(0x47e0ff)];
 }

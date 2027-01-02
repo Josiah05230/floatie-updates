@@ -55,15 +55,17 @@
     const g = KIT.group();
     KIT.sea(g);
     KIT.add(g, new THREE.BoxGeometry(W * S, 1, H * S), KIT.lit(0x7fdcef), 0, -.55);
-    const crate = new THREE.BoxGeometry(S * .86, S * .8, S * .86), post = new THREE.CylinderGeometry(S * .4, S * .46, S * .8, 14);
-    const star = new THREE.OctahedronGeometry(S * .28), drop = new THREE.SphereGeometry(S * .38, 16, 12), puddle = new THREE.BoxGeometry(S * .9, .3, S * .9);
-    const mats = { '#': KIT.lit(0xff3d9a), c: KIT.lit(0xd8934a), r: KIT.lit(0xffd23f), n: KIT.lit(0x5fe08a), b: KIT.lit(0x2f7bff), w: KIT.plain(0xffffff, .75) };
+    // Each piece is a Blender prop sat in a holder, centred where the game puts it.
+    const piece = (name, colour, size, y = 0) => () => { const holder = new THREE.Group(), m = KIT.prop(name, colour, size); m.position.y = y; holder.add(m); g.add(holder); return holder; };
+    const make = { c: piece('crate', 0xffffff, S * .86, -S * .4), '#': piece('post', 0xff3d9a, S * .42, -S * .4), b: piece('ball', 0xffffff, S * .38), r: piece('gift', 0xffd23f, S * .55), n: piece('gift', 0x5fe08a, S * .55) };
+    const puddle = new THREE.BoxGeometry(S * .9, .3, S * .9);
+    const mats = { w: KIT.plain(0xffffff, .75) };
     const where = (i, j) => [(i - (W - 1) / 2) * S, (j - (H - 1) / 2) * S];
     const pool = {};
     const show = (kind, i, j, y) => {
       const list = pool[kind] || (pool[kind] = { used: 0, all: [] });
       let m = list.all[list.used];
-      if (!m) m = list.all[list.used] = KIT.add(g, kind === 'c' ? crate : kind === '#' ? post : kind === 'b' ? drop : kind === 'w' ? puddle : star, mats[kind]);
+      if (!m) m = list.all[list.used] = kind === 'w' ? KIT.add(g, puddle, mats.w) : make[kind]();
       list.used++;
       const [x, z] = where(i, j);
       m.visible = true;

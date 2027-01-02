@@ -22,19 +22,20 @@
     const g = KIT.group();
     KIT.sea(g);
     const strip = new THREE.BoxGeometry(SPAN * S, .6, S), grass = KIT.lit(0x6ed06a), water = KIT.lit(0x39c6e8), deep = KIT.lit(0x2fb3d8), sand = KIT.lit(0xffe1a0);
-    const log = KIT.lit(0x9a6332), hull = [0xff3d9a, 0xffd23f, 0xffffff, 0xff8a3d].map(KIT.lit);
+    const hull = [0xff3d9a, 0xffd23f, 0x58c7f5, 0xff8a3d];
     const movers = all.map((lane, row) => {
       KIT.add(g, strip, lane.kind === 'bank' ? row === ROWS ? sand : grass : row % 2 ? water : deep, 0, -.45, -row * S);
       return lane.items.map((_, i) => {
         if (lane.kind === 'log') {
-          const m = KIT.add(g, new THREE.CylinderGeometry(.7, .7, lane.len * S, 10), log, 0, -.35, -row * S);
-          m.rotation.z = Math.PI / 2;
+          const m = KIT.prop('log', 0xffffff, lane.len * S, 1.4, 1.4);
+          m.position.set(0, -.35, -row * S);
+          g.add(m);
           return m;
         }
         const boat = new THREE.Group();
-        KIT.add(boat, new THREE.BoxGeometry(lane.len * S, .9, S * .75), hull[(row + i) % hull.length], 0, .3);
-        KIT.add(boat, new THREE.BoxGeometry(lane.len * S * .45, .8, S * .55), hull[2], -Math.sign(lane.speed) * .5, 1.1);
-        KIT.add(boat, new THREE.ConeGeometry(S * .38, 1, 4), hull[(row + i) % hull.length], Math.sign(lane.speed) * (lane.len * S / 2 + .45), .3).rotation.z = -Math.sign(lane.speed) * Math.PI / 2;
+        const hullMesh = KIT.prop('boat', hull[(row + i) % hull.length], lane.len * S / 2.05, S * .75, S * .8);
+        if (lane.speed < 0) hullMesh.rotation.y = Math.PI;
+        boat.add(hullMesh);
         boat.position.z = -row * S;
         g.add(boat);
         return boat;

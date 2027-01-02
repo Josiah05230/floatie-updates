@@ -743,11 +743,8 @@ function gotTaken(k) {
   if (typeof k === 'number') race.group.userData.takeRing(k);
 }
 
-// The selfies that decorate a course: whoever is racing with one, else your own.
-const partyFaces = ents => {
-  const worn = ents.filter(e => e.skin === 'selfie' && e.face).map(e => e.face);
-  return [...new Set(worn.length ? worn : [store.get('face', null)].filter(Boolean))];
-};
+// The selfies that decorate a course: only people in this race, each shown once.
+const partyFaces = ents => [...new Set(ents.map(e => e.face).filter(Boolean))].sort(() => Math.random() - .5).slice(0, 2);
 function startRace(m) {
   endRace();
   dropDemo();

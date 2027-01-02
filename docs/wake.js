@@ -38,16 +38,9 @@
     return g;
   }
   function duck() {
-    const g = new THREE.Group();
-    const part = (geo, color, x, y, z) => {
-      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
-      m.position.set(x, y, z);
-      g.add(m);
-      return m;
-    };
-    part(new THREE.SphereGeometry(.65, 14, 10), 0xffd60a, 0, .45, 0).scale.set(1, .75, 1.2);
-    part(new THREE.SphereGeometry(.4, 14, 10), 0xffd60a, 0, 1.15, .4);
-    part(new THREE.ConeGeometry(.17, .4, 8), 0xff8a3d, 0, 1.08, .88).rotation.x = Math.PI / 2;
+    const g = new THREE.Group(), body = KIT.prop('duck', 0xffffff, 1.7);
+    body.rotation.y = Math.PI;
+    g.add(body);
     return g;
   }
   function foam(color) {

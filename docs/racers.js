@@ -104,5 +104,5 @@ const RACERS = (() => {
   const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
   // Some racers want wins, some just want you to have played.
   const earned = (r, wins, plays, record) => r.cap ? false : r.need ? (record?.[r.need[0]] || 0) >= r.need[1] : r.plays ? plays >= r.plays : wins >= r.wins;
-  return { list, byId, make, face, colours, earned, rides, rideById };
+  return { model, list, byId, make, face, colours, earned, rides, rideById };
 })();

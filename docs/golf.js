@@ -52,8 +52,7 @@
     const drain = KIT.add(g, new THREE.CircleGeometry(CUP, 24), KIT.plain(0x0b3550), 0, .02);
     drain.rotation.x = -Math.PI / 2;
     const flag = new THREE.Group();
-    KIT.add(flag, new THREE.CylinderGeometry(.06, .06, 2.4, 6), KIT.lit(0xffffff), 0, 1.2);
-    KIT.add(flag, new THREE.BoxGeometry(1, .6, .05), KIT.lit(0xffd23f), .5, 2.1);
+    flag.add(KIT.prop('flag', 0xffd23f, 1.25));
     g.add(flag);
     const pegs = new THREE.Group();
     g.add(pegs);
@@ -67,7 +66,7 @@
     u.flag.position.set(hole.cup.x, 0, hole.cup.z);
     u.pegs.clear();
     const mat = KIT.lit(0x5fe08a);
-    for (const p of hole.pegs) KIT.add(u.pegs, new THREE.CylinderGeometry(p.r, p.r * 1.1, 1, 20), mat, p.x, .3, p.z);
+    for (const p of hole.pegs) { const post = KIT.prop('post', 0x5fe08a, p.r, 1.1, p.r); post.position.set(p.x, -.25, p.z); u.pegs.add(post); }
     race.laid = h;
   }
   // The shot a drag asks for: away from the finger, harder the further back.

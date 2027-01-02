@@ -14,9 +14,9 @@
   function arena(N) {
     const g = KIT.group();
     KIT.sea(g, -3);
-    const geo = new THREE.BoxGeometry(S * .93, .6, S * .93), a = KIT.lit(0x8be9f5), b = KIT.lit(0x5fd0ea), cracking = KIT.lit(0xffb03a);
-    const tiles = Array.from({ length: N * N }, (_, k) => KIT.add(g, geo, (k % N + (k / N | 0)) % 2 ? a : b, (k % N - (N - 1) / 2) * S, -.35, ((k / N | 0) - (N - 1) / 2) * S));
-    const own = tiles.map(m => m.material);
+    const [a, b, cracking] = [0x8be9f5, 0x5fd0ea, 0xffb03a].map(c => KIT.prop('tile', c));
+    const tiles = Array.from({ length: N * N }, (_, k) => { const m = ((k % N + (k / N | 0)) % 2 ? a : b).clone(); m.scale.set(S, 2, S); m.position.set((k % N - (N - 1) / 2) * S, -.08, ((k / N | 0) - (N - 1) / 2) * S); g.add(m); return m; });
+    const own = tiles.map(m => m.geometry);
     Object.assign(g.userData, { tiles, own, cracking });
     return g;
   }
@@ -54,7 +54,7 @@
       }
       u.tiles.forEach((m, k) => {
         const s = race.state[k];
-        m.material = s === '2' ? u.cracking : u.own[k];
+        m.geometry = s === '2' ? u.cracking.geometry : u.own[k];
         const y = s === '0' ? -4 : -.35 + (s === '2' ? Math.sin(clock.value * 30 + k) * .06 : 0);
         m.position.y += (y - m.position.y) * Math.min(1, dt * 10);
         m.visible = m.position.y > -3.5;
