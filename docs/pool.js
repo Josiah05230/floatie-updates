@@ -23,12 +23,12 @@
     o.x += o.vx * dt; o.z += o.vz * dt;
   }
   // Bounce off another floatie: swap the speed we were closing at. The other phone does its half.
-  function bump(o, p) {
+  function bump(o, p, mate) {               // teammates only nudge apart
     const dx = o.x - p[0], dz = o.z - p[1], d = Math.hypot(dx, dz) || 1;
     if (d > REACH) return false;
     const nx = dx / d, nz = dz / d, closing = (o.vx - p[2]) * nx + (o.vz - p[3]) * nz;
     o.x += nx * (REACH - d) * .5; o.z += nz * (REACH - d) * .5;
-    if (closing >= 0) return false;
+    if (closing >= 0 || mate) return false;
     o.vx += nx * (4 - closing * 1.05); o.vz += nz * (4 - closing * 1.05);
     return true;
   }
@@ -99,7 +99,7 @@
         const o = me.o, was = o.cool;
         paddle(o, ix, iz, race.jump, dt);
         if (o.cool > was) { SOUND.play('boost'); spray.burst(me.mesh.position, 40, 0xe8fbff, 9); }
-        for (const c of race.cars.values()) if (c !== me && !c.gone && c.net && bump(o, c.net)) { SOUND.play('bump'); spray.burst(me.mesh.position, 20, 0xe8fbff, 8); }
+        for (const c of race.cars.values()) if (c !== me && !c.gone && c.net && bump(o, c.net, me.team != null && c.team === me.team)) { SOUND.play('bump'); spray.burst(me.mesh.position, 20, 0xe8fbff, 8); }
         if (Math.hypot(o.x, o.z) > r + .7) iAmOut();
         if (now - race.sent > 66) { race.sent = now; toHost({ t: 'mini', s: report(o) }); }
       }
@@ -144,7 +144,7 @@
       for (const e of R.ents.values()) {
         if (!e.bot || e.out || t < 0) continue;
         const o = e.o, others = [...R.ents.values()].filter(x => x !== e && !x.out && x.state);
-        const target = others.sort((a, b) => Math.hypot(a.state[0] - o.x, a.state[1] - o.z) - Math.hypot(b.state[0] - o.x, b.state[1] - o.z))[0];
+        const target = others.filter(x => e.team == null || x.team !== e.team).sort((a, b) => Math.hypot(a.state[0] - o.x, a.state[1] - o.z) - Math.hypot(b.state[0] - o.x, b.state[1] - o.z))[0];
         const mine = Math.hypot(o.x, o.z) || 1;
         let ix = -o.x / mine, iz = -o.z / mine, dash = false;
         if (target && mine < r - 3.5) {
@@ -153,7 +153,7 @@
           dash = d < 8 && Math.hypot(target.state[0], target.state[1]) > mine && Math.random() < dt * 2 * e.bot.skill;
         }
         paddle(o, ix * .75 * e.bot.skill, iz * .75 * e.bot.skill, dash, dt);
-        for (const x of others) bump(o, x.state);
+        for (const x of others) bump(o, x.state, e.team != null && x.team === e.team);
         e.state = report(o);
         if (Math.hypot(o.x, o.z) > r + .7) knockOut(R, e);
         if (R !== H.race) return;

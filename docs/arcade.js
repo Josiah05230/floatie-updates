@@ -3,6 +3,7 @@
 'use strict';
 const GAMES = {
   slide: { name: 'Slide Race', art: '<path d="M14 2c0 8-9 9-9 15 0 4 4 5 4 5M21 2c0 10-9 10-9 15 0 3 4 5 4 5"/>' },
+  river: { name: 'River Rally', art: '<path d="M12 4c5 0 9 2 9 5s-4 3-4 6 3 5-3 5-11-2-11-8 4-8 9-8zM6 4v7M6 4h5l-2 2 2 2H6"/>' },
   last: { name: 'Last Splash', art: '<path d="M2 15c3-9 9-10 12-6-4 0-4 6 1 6 2 0 4-1 5-3 1 5-3 9-8 9H2zM17 5h.01M21 8h.01"/>' },
   pool: { name: 'Bumper Pool', art: '<circle cx="7.5" cy="14" r="4.5"/><circle cx="17" cy="10" r="4.5"/><path d="M11.5 11.5l1 .8M3 5l3 2M21 19l-3-2"/>' },
   beat: { name: 'Splash Beat', art: '<path d="M3 19h18M5 19c0-9 7-12 10-6M13 13h4v-4M19 3v8M19 3l3 2"/>' },
@@ -10,10 +11,13 @@ const GAMES = {
 const MINI = {};                       // games with their own scene: { start, tick, msg, host, hostTick }
 const BEATS = ['Level 1', 'Level 2', 'Level 3', 'Endless'];
 let beatLevel = store.get('beat', 'Level 1');
+const RIVERS = ['Any', ...Object.keys(COURSES)];
+let course = store.get('course', 'Any');
+const RACING = g => g === 'slide' || g === 'river';      // races with finishers, cups and teams
 
 // Built once and then only restyled: a lobby update must not swap a button out from under a finger.
 function drawArcade() {
-  const games = $('games'), levels = $('levels');
+  const games = $('games'), levels = $('levels'), rivers = $('rivers');
   if (!games.children.length) {
     for (const [id, g] of Object.entries(GAMES)) {
       const el = document.createElement('button');
@@ -28,16 +32,35 @@ function drawArcade() {
       el.onclick = () => { beatLevel = l; store.set('beat', l); sendLobby(); drawArcade(); };
       levels.append(el);
     }
+    for (const c of RIVERS) {
+      const el = Object.assign(document.createElement('button'), { textContent: c });
+      el.onclick = () => { course = c; store.set('course', c); sendLobby(); drawArcade(); };
+      rivers.append(el);
+    }
   }
   const now = HOST ? H.game : lobby.game || 'slide', level = HOST ? beatLevel : lobby.level;
   const format = HOST ? H.format : lobby.format || 'race', round = HOST ? H.cup?.round || 0 : lobby.round || 0;
-  $('format').hidden = now !== 'slide';
+  rivers.hidden = now !== 'river';
+  const picked = HOST ? course : lobby.course;
+  for (const el of rivers.children) { el.classList.toggle('sel', el.textContent === picked); el.disabled = !HOST; }
+  // Two switches, Cup and Teams, in any mix.
+  const on = { cup: format.endsWith('cup'), teams: format.startsWith('team') };
   for (const el of $('format').children) {
-    el.classList.toggle('sel', el.dataset.f === format);
+    const f = el.dataset.f;
+    el.classList.toggle('sel', on[f]);
     el.disabled = !HOST;
-    el.textContent = el.dataset.f.endsWith('cup') && el.dataset.f === format && round ? `${round + 1}/${CUP_RACES}` : { race: 'Race', cup: 'Cup', teams: 'Teams', teamcup: 'Team Cup' }[el.dataset.f];
-    el.onclick = () => { if (H.format !== el.dataset.f) H.cup = null; H.format = el.dataset.f; store.set('format', H.format); sendLobby(); drawArcade(); };
+    el.textContent = f === 'teams' ? 'Teams' : on.cup && round ? `Cup ${round + 1}/${CUP_RACES}` : 'Cup';
+    el.onclick = () => {
+      const next = { ...on, [f]: !on[f] };
+      H.format = next.teams ? next.cup ? 'teamcup' : 'teams' : next.cup ? 'cup' : 'race';
+      H.cup = null; store.set('format', H.format); sendLobby(); drawArcade();
+    };
   }
+  // The main screen only says what is picked; the choosing happens on its own page.
+  const extra = [now === 'river' ? picked : now === 'beat' ? level : '', on.teams ? 'Teams' : '', on.cup ? round ? `Cup ${round + 1}/${CUP_RACES}` : 'Cup' : ''].filter(Boolean).join(', ');
+  const chosen = GAMES[now] || GAMES.slide, card = $('game-btn');
+  card.innerHTML = `<svg viewBox="0 0 24 24">${chosen.art}</svg><span><b>${chosen.name}</b><small>${extra || (HOST ? 'Tap to change' : 'Host picks')}</small></span>`;
+  card.disabled = !HOST;
   for (const el of games.children) { el.classList.toggle('sel', el.dataset.game === now); el.disabled = !HOST; }
   levels.hidden = now !== 'beat';
   for (const el of levels.children) { el.classList.toggle('sel', el.textContent === level); el.disabled = !HOST; }
@@ -56,7 +79,8 @@ const outList = R => [...R.ents.values()].filter(e => e.out).map(e => e.id);
 function standing(R, force) {
   if (R !== H.race) return;
   const all = [...R.ents.values()], alive = all.filter(e => !e.out && !e.done), level = R.game === 'beat' && R.level !== 'Endless';
-  const over = force || (level ? alive.every(e => e.bot)
+  const oneSide = R.format.startsWith('team') && alive.length && alive.every(e => e.team === alive[0].team);     // the other team is all out
+  const over = force || oneSide || (level ? alive.every(e => e.bot)
     : all.some(e => e.done) || alive.every(e => e.bot) || (alive.length <= 1 && R.start > 1));
   if (!over) return;
   const now = (performance.now() - R.t0) / 1000;

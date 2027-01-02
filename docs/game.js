@@ -315,7 +315,7 @@ function take(k) {
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
 const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, ride, face, lane, perk, team, bot }) => ({ id, name, skin, ring, ride, face, lane, perk, team, skill: bot?.skill }));
-const raceMsg = R => ({ t: 'race', taken: R.taken && [...R.taken], game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, bump: R.bump, ents: entsMsg(R.ents) });
+const raceMsg = R => ({ t: 'race', taken: R.taken && [...R.taken], game: R.game, course: R.course, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, bump: R.bump, ents: entsMsg(R.ents) });
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
   if (!e) return;
@@ -335,7 +335,7 @@ function dropRacer(id) {
   sendLobby();
 }
 function sendLobby() {
-  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, format: H.format, round: H.cup?.round || 0, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats })) });
+  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, course, format: H.format, round: H.cup?.round || 0, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats })) });
 }
 const HOLD_START = 5000;
 function startGun(R) {
@@ -350,7 +350,7 @@ function hostStart() {
   if (H.race || !H.players.size) return;
   const ents = new Map();
   for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk });
-  const format = GAMES[H.game] && H.game !== 'slide' ? 'race' : H.format;
+  const format = H.format;                     // cups and teams work in every game, and a cup can mix them
   const isCup = format.endsWith('cup'), isTeams = format.startsWith('team');
   if (!isCup) H.cup = null;
   else H.cup ||= { round: 0, points: {}, names: {}, bots: null, side: {}, sum: [0, 0] };
@@ -382,7 +382,7 @@ function hostStart() {
   const kinds = Object.keys(TRACKS), kind = TRACKS[cfg.track] ? cfg.track : kinds[Math.random() * kinds.length | 0];
   const game = GAMES[H.game] ? H.game : 'slide';
   // Last Splash needs far more slide than anyone can outlast.
-  H.race = { format, game, level: beatLevel, kind, ents, order: [], fallen: [], start: ents.size, seed: Math.random() * 1e9 | 0, len: game === 'last' ? 1500 : LEN[cfg.len], items: cfg.items === 'On', bump: ['Low', 'Medium', 'High'].indexOf(cfg.bump), t0: performance.now() + 3500, last: 0, deadline: 0 };
+  H.race = { format, game, course, level: beatLevel, kind, ents, order: [], fallen: [], start: ents.size, seed: Math.random() * 1e9 | 0, len: game === 'last' ? 1500 : LEN[cfg.len], items: cfg.items === 'On', bump: ['Low', 'Medium', 'High'].indexOf(cfg.bump), t0: performance.now() + 3500, last: 0, deadline: 0 };
   MINI[game]?.host(H.race);
   // Nobody's countdown starts until every phone has built the slide (a slow or laggy one gets a few seconds).
   const R = H.race;
@@ -397,7 +397,7 @@ function finish(e) {
   e.done = true;
   e.time = (performance.now() - R.t0) / 1000;
   R.order.push(e.id);
-  if (R.game !== 'slide') return standing(R);
+  if (!RACING(R.game)) return standing(R);
   // 45 s after the first person is in; 15 s once only one person is still sliding.
   if (!e.bot) {
     const now = performance.now(), left = [...R.ents.values()].filter(x => !x.bot && !x.done).length;
@@ -408,7 +408,7 @@ function finish(e) {
 function checkOver(force) {
   const R = H.race;
   if (!R) return;
-  if (R.game !== 'slide') return standing(R, force);
+  if (!RACING(R.game)) return standing(R, force);
   const humans = [...R.ents.values()].filter(e => !e.bot);
   if (!force && humans.some(e => !e.done)) return;
   // Bots still on the slide are run on to the end, so they get a real time too.
@@ -737,10 +737,10 @@ const partyFaces = ents => {
 function startRace(m) {
   endRace();
   dropDemo();
-  const world = myWorld(m.seed), sky = placeSky(world), track = makeTrack(m.seed, m.len, m.kind), bump = track.bump = m.bump || 0, group = track.mesh(clock, placeSlide(world), sky, world, partyFaces(m.ents), styleOf('hoop'));
+  const river = m.game === 'river', world = river ? WORLDS[0] : myWorld(m.seed), track = river ? makeRiver(m.seed, m.len, m.course) : makeTrack(m.seed, m.len, m.kind), sky = river ? SKIES.find(k => k.id === track.colors.sky) : placeSky(world), bump = track.bump = m.bump || 0, group = track.mesh(clock, placeSlide(world), sky, world, partyFaces(m.ents), styleOf('hoop'));
   skyDome.set(sky);
   scene.add(group);
-  race = { wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0, coins: new Set() };
+  race = { held: false, wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0, coins: new Set() };
   $('got').textContent = '';
   for (const e of m.ents) {
     const car = newCar(e);
@@ -762,7 +762,9 @@ function startRace(m) {
   $('ends').textContent = '';
   if (m.game === 'last') group.add(race.waveMesh = waveMesh());
   show(null);
-  pop(m.game === 'last' ? 'Stay ahead of the wave!' : m.kind + ' track', '#ffffff');
+  $('jump').textContent = river ? 'DRIFT' : 'HOP';
+  $('ends').classList.remove('lap');
+  pop(river ? track.name + ', ' + track.laps + ' laps' : m.game === 'last' ? 'Stay ahead of the wave!' : m.kind + ' track', '#ffffff');
 }
 function endRace() {
   SOUND.wind(0);
@@ -808,6 +810,7 @@ addEventListener('pointercancel', up);
 const press = on => {
   SOUND.start();
   const me = race && race.cars.get(myId);
+  if (race) race.held = on && !!me;
   if (!on || !me) return;
   if (!me.air) { race.jump = !race.over; return; }
   if (race.dive) return;
@@ -817,8 +820,9 @@ const press = on => {
   spray.burst(me.air.p, 30, 0xffffff, 8);
 };
 $('jump').addEventListener('pointerdown', e => { e.preventDefault(); $('jump').setPointerCapture(e.pointerId); press(true); });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('jump').addEventListener(type, () => press(false));
 addEventListener('keydown', e => { if (e.key === 'ArrowLeft') keys = -1; if (e.key === 'ArrowRight') keys = 1; if (e.key === ' ' && race && !e.repeat) press(true); });
-addEventListener('keyup', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') keys = 0; });
+addEventListener('keyup', e => { if (e.key === ' ') press(false); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') keys = 0; });
 
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
 function pop(text, color = '#fff') {
@@ -827,10 +831,11 @@ function pop(text, color = '#fff') {
   race.popUntil = performance.now() + 1500;
 }
 
+const T_river = () => race.track.river;
 const basis = new THREE.Matrix4(), tmp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 function place(car, dt) {
   const T = race.track;
-  if (!car.pool && car.id !== myId && car.s >= T.length - .5) enterPool(car);
+  if (!T.river && !car.pool && car.id !== myId && car.s >= T.length - .5) enterPool(car);
   if (car.pool) {
     const was = car.mesh.position.clone();
     placeInPool(car, dt);
@@ -856,12 +861,12 @@ function place(car, dt) {
   car.mesh.position.copy(air || T.surface(car.s, car.a, .1).addScaledVector(T.at(car.s).up, T.kick(car.s)));
   basis.makeBasis(F.right, F.up, F.fwd.clone().negate());
   car.mesh.quaternion.setFromRotationMatrix(basis);
-  if (!air) car.mesh.rotateZ(car.a);
+  if (!air && !T.river) car.mesh.rotateZ(car.a);
   // Lean into turns, wobble when hit, flip a little in the air.
   car.body.rotation.z += ((car.va || 0) * -.16 - car.body.rotation.z) * Math.min(1, dt * 8);
   car.body.rotation.x += ((car.air ? Math.max(-.5, Math.min(.7, car.air.vel.y * .025)) : 0) - car.body.rotation.x) * Math.min(1, dt * 6);
   car.body.rotation.y = car.stun ? Math.sin(car.stun * 40) * .6 : 0;
-  car.body.position.y = air ? 0 : Math.sin(clock.value * 11 + car.s) * .05;     // bobbing on the water
+  car.body.position.y = air ? 0 : Math.sin(clock.value * 11 + car.s) * .05 + (car.hopT ? Math.sin(car.hopT / .45 * Math.PI) * 1.5 : 0);     // bobbing on the water
   car.shadow.visible = !air;
   leaveFoam(car, dt, !air && race.live && race.wet);
   if (!air && race.live) {
@@ -922,7 +927,7 @@ function raceTick(now, dt) {
   const beat = Math.max(0, Math.ceil(Math.min(3, left)));
   if (left <= 3.5 && beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
   $('big').textContent = left > 3.5 ? '...' : left > 0 ? beat : left > -.8 ? 'GO!' : now < race.splashUntil ? 'Splash!' : '';
-  const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive, turn: AIR * cfg.air / 100 };
+  const input = { steer: keys || dragSteer(me), jump: race.jump, held: race.held, dive: race.dive, turn: AIR * cfg.air / 100 };
   if (me && me.gone && !race.out) { race.out = true; pop('Out!', '#ff8a8a'); SOUND.play('splash'); }
   if (me && left <= 0 && !race.done && !race.out) {
     const was = me.s;
@@ -947,7 +952,7 @@ function raceTick(now, dt) {
     if (me.event === 'bump') race.shake = .3;
     if (me.event === 'swept') { pop('SWEPT OFF!', '#ff8a8a'); spray.burst(at, 40, 0xe8fbff, 10); race.shake = .5; }
     if (me.event === 'item') {
-      const got = useItem(me, ![...race.cars.values()].some(c => c !== me && progress(c) > progress(me)));
+      const got = useItem(me, ![...race.cars.values()].some(c => c !== me && progress(c) > progress(me)), T.river);
       // The golden box also drops coins and always fires the rocket too.
       const gold = T.items[+String(me.took).slice(1)]?.gold;
       if (gold) { earnCoins(15); me.boost = Math.max(me.boost, 3.5); SOUND.play('coin'); }
@@ -959,7 +964,7 @@ function raceTick(now, dt) {
       race.done = true;
       race.splashUntil = now + 1500;
       spray.burst(at, 200, 'party', 18);
-      enterPool(me);
+      if (T.river) { race.out = true; pop('Finished!', '#ffe95c'); } else enterPool(me);     // on the river you then watch the rest
       toHost({ t: 'done' });
       if (!race) return;          // the host's race ends here if it was last
     }
@@ -976,11 +981,11 @@ function raceTick(now, dt) {
     }
   }
   // Once you are out, watch whoever is in front.
-  const view = me && !race.out ? me : [...race.cars.values()].filter(c => !c.gone && c !== me).sort((a, b) => progress(b) - progress(a))[0] || me;
+  const view = me && !race.out ? me : [...race.cars.values()].filter(c => !c.gone && c !== me && !(T.river && progress(c) >= T.length - 1)).sort((a, b) => progress(b) - progress(a))[0] || me;
   let mine = null;
   for (const c of race.cars.values()) {
     const p = place(c, dt);
-    c.mesh.visible = !(c.gone || (c === me && race.out));
+    c.mesh.visible = !(c.gone || (c === me && race.out) || (T.river && progress(c) >= T.length - 1));
     if (c === view) mine = p;
   }
   if (race.waveMesh && race.wave !== undefined && race.wave !== null) {
@@ -992,12 +997,20 @@ function raceTick(now, dt) {
     const gap = me && !race.out ? progress(me) - race.waveShown : 999;
     $('ends').textContent = race.waveShown > 0 && gap < 90 ? `Wave ${Math.max(0, Math.round(gap))} m behind!` : `${[...race.cars.values()].filter(c => !c.gone).length} left`;
   }
+  if (T.river && view) {
+    const s = progress(view);
+    race.group.userData.update(s);
+    $('ends').classList.add('lap');
+    $('ends').textContent = `Lap ${Math.max(1, Math.min(T.laps, Math.floor(s / T.lap) + 1))}/${T.laps}`;
+    // Drifting throws coloured spray: white, then yellow, then pink as the burst builds.
+    if (me === view && me.drift > .2 && Math.random() < dt * 40) spray.burst(me.mesh.position, 4, me.drift > 1.5 ? 0xff5c8a : me.drift > .6 ? 0xffe95c : 0xffffff, 5);
+  }
   // The host talks many times a second during a race, so silence means the signal is gone.
   const lost = !HOST && (race.offline || (!race.over && left < -1.5 && now - race.heard > 1500));
   $('nosignal').style.display = $('nowhy').style.display = lost ? 'block' : 'none';
   if (lost) $('nowhy').textContent = race.offline ? 'Reconnecting' : 'Waiting for host';
   if (race.offline && now - race.offline > 45000) { endRace(); return show('menu'); }
-  race.boxes.forEach((b, i) => { b.visible = !T.taken.has('i' + i); b.rotation.y = now / 700 + i; b.scale.setScalar(1 + Math.sin(now / 250 + i) * .06); });
+  race.boxes.forEach((b, i) => { b.visible = !T.taken.has('i' + i) && (!T.river || !view || T.near(T.items[i].s, progress(view))); b.rotation.y = now / 700 + i; b.scale.setScalar(1 + Math.sin(now / 250 + i) * .06); });
   if (me) {
     if (race.bubble.parent !== me.mesh) me.mesh.add(race.bubble);
     race.bubble.visible = me.shield > 0;
@@ -1032,7 +1045,7 @@ function raceTick(now, dt) {
       look = pos.clone().addScaledVector(d, 13).addScaledVector(UP, -7);
     } else if (calm && me) {             // stays near the middle of the slide, level, so the view hardly sways
       race.camDir = null;
-      const mid = pos.clone().lerp(F.p, .6);
+      const mid = pos.clone().lerp(F.p, T_river() ? .25 : .6);
       want = mid.clone().addScaledVector(F.fwd, -9 * cfg.dist / 100).addScaledVector(UP, (F.tube ? 2.6 : 4.6) * cfg.height / 100);
       look = mid.clone().addScaledVector(F.fwd, 10).addScaledVector(UP, .6);
     } else {
@@ -1066,7 +1079,7 @@ function raceTick(now, dt) {
     $('speed').textContent = left > 0 ? '' : Math.round(me.v * 2.2) + ' mph';
     SOUND.wind(left > 0 || race.done ? 0 : me.v);
     const b = $('jump');
-    b.textContent = me.air ? (race.dive ? 'DIVING' : 'DIVE') : 'HOP';
+    b.textContent = me.air ? (race.dive ? 'DIVING' : 'DIVE') : race.track.river ? 'DRIFT' : 'HOP';
     b.style.setProperty('--full', me.air ? '100%' : 100 * (1 - me.cool / HOP_EVERY) + '%');
     $('speedfx').style.opacity = left > 0 || cfg.cam === 'Calm' ? 0 : clamp01((me.v - 24) / 18) + (me.boost ? .6 : 0);
   }
@@ -1086,6 +1099,7 @@ function show(id) {
     $('invite').classList.remove('on');
     $('friends').classList.remove('on');
     $('outfit').classList.remove('on');
+    $('picker').classList.remove('on');
     $('joiner').classList.remove('on');
     SELFIE.close();
     if (document.activeElement) document.activeElement.blur();
@@ -1098,7 +1112,7 @@ function showResults(order, { teams, cup } = {}) {
   if (!race) return;
   if (race.away) { endRace(); return drawLobby(); }
   race.over = race.done = true;
-  if (!race.mini) for (const c of race.cars.values()) if (!c.pool) { c.gone = false; c.mesh.visible = true; enterPool(c); }
+  if (!race.mini && !race.track.river) for (const c of race.cars.values()) if (!c.pool) { c.gone = false; c.mesh.visible = true; enterPool(c); }
   $('splash').hidden = !!race.mini;
   miniEnd();
   $('quit').textContent = 'Done';
@@ -1134,7 +1148,7 @@ function showResults(order, { teams, cup } = {}) {
   if (bonus) { race.paid = true; earnCoins(bonus); }
   const total = bonus + (race.coins?.size || 0);
   const time = !race.mini && order[place]?.time, rec = record();
-  if (time && (!rec.best || time < rec.best)) store.set('record', { ...rec, best: Math.round(time * 10) / 10 });
+  if (time && !race?.track.river && (!rec.best || time < rec.best)) store.set('record', { ...rec, best: Math.round(time * 10) / 10 });
   setTimeout(() => { if (!kicked) hello(); }, 1500);   // so others see the new stats
   setTimeout(() => {
     const got = unlocked().filter(r => !before.includes(r));
@@ -1340,6 +1354,8 @@ function drawTabs() {
 }
 $('outfit-btn').onclick = () => { drawSettings(); drawGrid(); drawLooks(); drawShop(); $('outfit').classList.add('on'); };
 $('outfit-close').onclick = () => $('outfit').classList.remove('on');
+$('game-btn').onclick = () => { drawArcade(); $('picker').classList.add('on'); };
+$('picker-close').onclick = () => $('picker').classList.remove('on');
 // A friend's profile is what they showed the last time you were in a room together.
 function remember(o) {
   if (!o.fc || !o.stats) return;

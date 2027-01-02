@@ -71,6 +71,7 @@ function step(T, car, input, dt, others, skill = 1) {
   car.safe = Math.max(0, (car.safe || 0) - dt);
   car.soap = Math.max(0, (car.soap || 0) - dt);
   car.event = car.took = null;
+  if (T.river) return riverStep(T, car, input, dt, others, skill);
   if (car.air) {
     car.air.owed = (car.air.owed || 0) + dt;
     while (car.air && car.air.owed > AIR_DT - 1e-9) {
@@ -154,10 +155,59 @@ function step(T, car, input, dt, others, skill = 1) {
   });
 }
 
+// On the river: flat water between two banks. Tap to hop (over buoys and other floaties); hold it while
+// steering to drift, and let go for a burst of speed.
+function riverStep(T, car, input, dt, others, skill) {
+  const thin = T.thin, F = T.at(car.s), soap = car.soap > 0;
+  car.hopT = Math.max(0, (car.hopT || 0) - dt);
+  if (input.jump && !car.cool) { car.cool = .9; car.hopT = .45; car.event = 'hop'; }
+  if (input.held) { if (Math.abs(input.steer) > .2) car.drift = (car.drift || 0) + dt; }
+  else if (car.drift) {
+    if (car.drift > .6) { car.boost = Math.max(car.boost, car.drift > 1.5 ? 1.5 : .8); car.event = 'boost'; }
+    car.drift = 0;
+  }
+  let top = (car.boost ? 43 : 30) * skill;
+  if (!car.boost && Math.abs(car.a) > RIM * .82) top -= 7;                  // slack water by the bank
+  if (soap) { top -= 12; car.va += Math.sin(car.soap * 7) * 5 * dt; }
+  for (const o of others) {
+    if (o === car) continue;
+    const ds = o.s - car.s, da = car.a - o.a;
+    if (ds > 1.6 && ds < 14 && Math.abs(da) < .3 * thin) top += 3;           // slipstream
+    if (car.hopT || car.shield || car.safe || Math.abs(ds) >= 2.4 || Math.abs(da) >= .48 * thin) continue;
+    const away = Math.sign(da) || (car.id < o.id ? 1 : -1), level = T.bump || 0;
+    car.va += away * 9 * dt;
+    car.v += (ds > 0 ? -1 : 1) * 10 * dt;
+    if (!car.stun) { car.va += away * .8; car.stun = .3; car.event = 'bump'; }
+    if (level && (o.v || car.v) - car.v + (ds < 0 ? 3 : -3) > 4 && !(car.team != null && o.team === car.team)) {
+      const grip = (car.perk === 'anchor' ? .6 : 1) * (o.perk === 'bruiser' ? 1.3 : 1);
+      car.va = away * (level > 1 ? 3.6 : 2.2) * grip;
+      car.v *= level > 1 ? .7 : .85;
+      car.safe = 1.8; car.stun = .6; car.event = 'swept';
+    }
+  }
+  car.v = Math.max(5, car.v + (top - car.v) * Math.min(1, dt * (top > car.v ? 1.1 : .9)));
+  car.va += (input.steer * (soap ? 3 : input.held ? 11 : 8) - F.curve * car.v * car.v * .14) * dt;
+  car.va *= Math.pow(.03, dt);
+  car.a += car.va * dt;
+  const was = car.s;
+  car.s += car.v * dt;
+  if (Math.abs(car.a) > RIM) { car.a = Math.sign(car.a) * RIM; car.va *= -.5; car.v *= 1 - Math.min(.5, dt * 2); }
+  const hit = (b, reach) => was <= b.s && car.s > b.s && Math.abs(car.a - b.a) < reach * thin;
+  T.boosts.forEach((b, i) => {
+    if (!car.hit.has(i) && !T.taken.has(i) && hit(b, .42)) { car.hit.add(i); T.taken.add(i); car.took = i; car.boost = 1.3; car.event = 'boost'; }
+  });
+  T.items.forEach((b, i) => {
+    if (!car.hit.has('i' + i) && !T.taken.has('i' + i) && hit(b, .42)) { car.hit.add('i' + i); T.taken.add('i' + i); car.took = 'i' + i; car.event = 'item'; }
+  });
+  if (!car.shield && !car.hopT) T.buoys.forEach(b => {
+    if (hit(b, .3)) { car.v *= .6; car.va += (Math.sign(car.a - b.a) || 1) * 1.5; car.stun = .4; car.event = 'bump'; }
+  });
+}
+
 // What comes out of a mystery box. Soaping is pointless from the front, so the leader gets a bubble.
 const ITEMS = { rocket: ['ROCKET!', '#ffe95c'], bubble: ['BUBBLE SHIELD', '#9fe8ff'], wings: ['WINGS! Your next hop flies far', '#ffffff'], soap: ['SOAP! Everyone ahead slips', '#ff8fd0'] };
-function useItem(car, leading) {
-  const names = Object.keys(ITEMS).filter(k => !(leading && k === 'soap'));
+function useItem(car, leading, river) {
+  const names = Object.keys(ITEMS).filter(k => !(leading && k === 'soap') && !(river && k === 'wings'));
   const got = names[Math.random() * names.length | 0];
   if (got === 'rocket') car.boost = 3.5;
   if (got === 'bubble') car.shield = 7;
@@ -189,7 +239,7 @@ function botDrive(T, car, bot, dt, others = []) {
     const near = [...others].find(o => o !== car && !o.air && !o.flying && Math.abs(o.s - car.s) < 8);
     if (near && Math.random() < .55) bot.aim = near.a;
     // Now and then a bot spots a shortcut and goes for it.
-    if (!car.cool && Math.random() < .35) {
+    if (!T.river && !car.cool && Math.random() < .35) {
       const F = T.at(car.s);
       const vel = F.fwd.clone().multiplyScalar(car.v);
       vel.y += 12;
@@ -200,5 +250,7 @@ function botDrive(T, car, bot, dt, others = []) {
   const buoy = T.buoys.find(b => b.s > car.s && b.s < car.s + 18 && Math.abs(b.a - bot.aim) < .35);
   if (buoy && bot.skill > .85) bot.aim = buoy.a > 0 ? buoy.a - .6 : buoy.a + .6;
   input.steer = clamp((bot.aim - car.a) * 3 - car.va * .5);
+  // On the river the better bots drift the bends.
+  if (T.river) input.held = bot.skill > .85 && Math.abs(T.at(car.s + 8).curve) > .02;
   return input;
 }
