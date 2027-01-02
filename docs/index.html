@@ -207,6 +207,12 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 .codein{text-transform:uppercase;letter-spacing:.2em}
 .codein::placeholder{text-transform:none;letter-spacing:normal}
 #msg{color:#E0AC3A;text-align:center;min-height:20px}
+#menu #codeRow[hidden]{display:none}
+#codeRow input{flex:1;min-width:0}
+#codeRow button{flex:0 0 auto;width:auto;padding:0 22px}
+#joinable{display:flex;gap:8px;width:100%;max-width:440px}
+#joinable:empty{display:none}
+#joinable button{flex:1;min-width:0;background:#ffd23f;color:#0B0B0D;border:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -225,6 +231,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
     <button id="bots" data-icon="robot" aria-label="Bots"></button>
   </div>
   <div class="row"><button id="own" hidden>Back to my own game</button></div>
+  <div id="joinable"></div>
+  <div class="row" id="codeRow" hidden><input id="code" placeholder="Friend's room code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" class="codein"><button id="code-go">Join</button></div>
   <button class="go" id="in-app" hidden>Open in the app</button>
   <button id="pwa" hidden>Install app</button>
   <button id="rejoin" hidden>Join again</button>
@@ -233,7 +241,6 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 
 <div class="screen" id="joiner">
   <h1>Join</h1>
-  <div class="row" id="codeRow" hidden><input id="code" placeholder="Room code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" class="codein"><button id="code-go">Join</button></div>
   <button id="join" hidden>Find a hotspot game</button>
   <button class="go" id="join-close">Back</button>
 </div>

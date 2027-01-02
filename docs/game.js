@@ -1375,7 +1375,7 @@ $('join').onclick = () => { $('joiner').classList.remove('on'); $('msg').textCon
 window.onJoinFail = () => { $('msg').textContent = "No game found. Join the host's hotspot in WiFi settings first, then try again."; };
 // Online: type a friend's code instead of opening their link.
 $('codeRow').hidden = !(HOST && (ONLINE || window.Android));
-$('join-btn').hidden = $('codeRow').hidden && $('join').hidden;
+$('join-btn').hidden = $('join').hidden;     // the code box is on the front screen; this is only the hotspot
 $('join-btn').onclick = () => $('joiner').classList.add('on');
 $('join-close').onclick = () => $('joiner').classList.remove('on');
 // Typing a code: shown in capitals, spaces and dashes dropped, and it goes on the last character.
@@ -1405,7 +1405,7 @@ $('in-app').onclick = () => {
 };
 
 // ---------- friends ----------
-function join(code) { go((location.protocol === 'https:' ? '' : 'online=1&') + 'room=' + encodeURIComponent(code)); }
+function join(code) { LOG('join ' + code); go((location.protocol === 'https:' ? '' : 'online=1&') + 'room=' + encodeURIComponent(code)); }
 // App 1.5 hands a page change to the browser, but not a reload: change the address first, then reload.
 function go(query) { history.replaceState(null, '', location.pathname + (query && '?' + query)); location.reload(); }
 const invitedNow = new Map(); // when each friend was last invited, so a double tap sends once
@@ -1419,6 +1419,9 @@ function showInvite(v) {
 }
 function drawFriends() {
   const { code, friends, requests, live, offline } = FRIENDS.state();
+  // Friends with a game open right now: one tap on the front screen puts you in it.
+  const open = HOST ? Object.entries(friends).filter(([uid]) => live[uid]?.playing && live[uid].room && live[uid].room !== ROOM).slice(0, 2) : [];
+  $('joinable').replaceChildren(...open.map(([uid, f]) => Object.assign(document.createElement('button'), { textContent: 'Join ' + f.name, onclick: () => join(live[uid].room) })));
   const list = $('f-list');
   $('f-code').textContent = code || '......';
   list.textContent = '';
