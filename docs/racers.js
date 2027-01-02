@@ -29,6 +29,24 @@ const RACERS = (() => {
     }
     return new THREE.Mesh(tinted[key], material);
   }
+  // Mix and match: a model comes apart into its separate lumps, and the high ones are its head.
+  const halves = {};
+  function half(name, colour, top) {
+    const key = name + colour + top;
+    if (halves[key]) return new THREE.Mesh(halves[key], material);
+    const g = model(name, colour).geometry, pos = g.attributes.position, idx = g.index.array, root = Array.from({ length: pos.count }, (_, i) => i), at = {};
+    const find = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+    const join = (a, b) => { root[find(a)] = find(b); };
+    for (let i = 0; i < pos.count; i++) { const k = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`; if (k in at) join(i, at[k]); else at[k] = i; }
+    for (let i = 0; i < idx.length; i += 3) { join(idx[i], idx[i + 1]); join(idx[i + 1], idx[i + 2]); }
+    const sum = {}, n = {};
+    for (let i = 0; i < pos.count; i++) { const r = find(i); sum[r] = (sum[r] || 0) + pos.getY(i); n[r] = (n[r] || 0) + 1; }
+    const keep = [];
+    for (let i = 0; i < idx.length; i += 3) { const r = find(idx[i]); if ((sum[r] / n[r] > .98) === top) keep.push(idx[i], idx[i + 1], idx[i + 2]); }
+    const copy = halves[key] = g.clone();
+    copy.setIndex(keep);
+    return new THREE.Mesh(copy, material);
+  }
   const list = [
     ['duck', 'Quackers', 0, 0xff5c8a], ['frog', 'Ribbit', 0, 0xffb13d], ['penguin', 'Waddles', 0, 0x4cc3e0],
     ['pig', 'Truffle', 1, 0x9b6bff], ['corgi', 'Biscuit', 2, 0x4cc38a], ['toast', 'Toasty', 3, 0xff5c5c],
@@ -77,11 +95,15 @@ const RACERS = (() => {
     ['tube', 'Tube', 0], ['donut', 'Donut', 0, 3], ['duck', 'Duck', 1], ['sled', 'Sled', 3], ['box', 'Cardboard', 0, 8], ['cart', 'Coaster Car', 5], ['saucer', 'Saucer', 10], ['banana', 'Banana', 0, 2], ['pizza', 'Pizza', 0, 5], ['toilet', 'Toilet', 1], ['bathtub', 'Bathtub', 2], ['shark', 'Shark', 4], ['rocket', 'Rocket', 7],
   ].map(([id, name, wins, plays]) => ({ id, name, wins, plays }));
   const rideById = Object.fromEntries(rides.map(r => [r.id, r]));
-  function make(id, colour, url, ride) {
+  // These are one lump (or a photo): they keep their own head and lend it to nobody.
+  const canMix = id => !!byId[id] && !['selfie', 'ghost', 'potato', 'goldspud'].includes(id);
+  // `head` is another rider whose head this one wears.
+  function make(id, colour, url, ride, head) {
     const r = byId[id] || list[0];
     const g = new THREE.Group();
     const ring = colour ?? r.ring;
-    g.add(model(r.id, ring));
+    if (head && head !== r.id && canMix(head) && canMix(r.id)) g.add(half(r.id, ring, false), half(head, ring, true));
+    else g.add(model(r.id, ring));
     if (r.id === 'selfie') {
       if (url) {
         // A huge flat head, facing whoever is looking, wobbling like a bobblehead.
@@ -104,5 +126,5 @@ const RACERS = (() => {
   const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
   // Some racers want wins, some just want you to have played.
   const earned = (r, wins, plays, record) => r.cap ? false : r.need ? (record?.[r.need[0]] || 0) >= r.need[1] : r.plays ? plays >= r.plays : wins >= r.wins;
-  return { model, list, byId, make, face, colours, earned, rides, rideById };
+  return { model, list, byId, canMix, make, face, colours, earned, rides, rideById };
 })();

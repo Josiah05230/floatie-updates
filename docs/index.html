@@ -29,6 +29,9 @@ input{width:100%;background:#1F2125;border:1px solid #33363C;border-radius:16px;
 button{background:#1F2125;border:1px solid #33363C;border-radius:16px;color:#ECEEF1;font:inherit;padding:12px;min-height:52px}
 button.go{background:#4CC38A;color:#0B0B0D;font-size:22px;width:100%;max-width:440px;border:0}
 button.on{border-color:#4CC38A}
+#mix{display:flex;gap:8px;margin-bottom:8px}
+#mix button{flex:1;padding:6px}
+#mix button.sel{border:2px solid #D0262E}
 #grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #capsule{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:72px;font-size:18px}
 #capsule svg{width:34px;height:34px}
@@ -323,7 +326,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 
 <div class="screen" id="outfit">
   <div class="seg" id="tabs"></div>
-  <div class="panel" data-tab="Rider"><div id="grid"></div></div>
+  <div class="panel" data-tab="Rider"><div id="mix"><button data-part="all">Rider</button><button data-part="head">Head swap</button></div><div id="grid"></div></div>
   <div class="panel" data-tab="Ride"><div class="looks" id="rides"></div></div>
   <div class="panel" data-tab="Ride"><div id="rings"></div></div>
   <div class="panel" data-tab="Place"><div class="looks" id="worlds"></div></div>
