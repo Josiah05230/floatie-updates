@@ -1188,6 +1188,7 @@ function drawLobby() {
   $('menu').classList.toggle('crowd', lobby.players.length > 1);
   p.classList.toggle('many', lobby.players.length > 15);
   p.classList.toggle('faces', lobby.players.length > 28);
+  fitMenu();
   // The app must not reload for an update while friends are here.
   if (HOST && window.Android && Android.busy) Android.busy(lobby.players.length > 1);
   $('bots').ariaPressed = lobby.bots;
@@ -1196,6 +1197,13 @@ function drawLobby() {
   $('start').disabled = lobby.racing;
   $('start').textContent = lobby.racing ? 'Friends are still racing...' : 'Race!';
 }
+// A filling room must never push Race off the screen: give up what matters least, a step at a time.
+function fitMenu() {
+  const m = $('menu'), steps = ['t1', 't2', 't3'];
+  m.classList.remove(...steps);
+  for (const c of steps) if (m.scrollHeight > m.clientHeight) m.classList.add(c);
+}
+addEventListener('resize', fitMenu);
 // Tapping someone in the room: ask to be friends, or (host) put them out.
 function showWho(o) {
   $('who-face').src = thumb(o.skin, o.ring, o.face, o.ride);
