@@ -90,7 +90,12 @@ const FRIENDS = (() => {
     await refresh();
   }
   async function ignore(uid) { await db('DELETE', `requests/${account.uid}/${uid}`); await refresh(); }
-  async function remove(uid) { await db('DELETE', `friends/${account.uid}/${uid}`); await refresh(); }
+  async function remove(uid) {
+    await db('DELETE', `friends/${uid}/${account.uid}`);      // both sides, so neither is left waiting
+    await db('DELETE', `friends/${account.uid}/${uid}`);
+    await refresh();
+  }
+  const again = uid => db('PUT', `requests/${uid}/${account.uid}`, { name: myName(), code: account.code });
 
   async function invite(uid) {
     const r = room();
@@ -215,7 +220,7 @@ const FRIENDS = (() => {
       document.addEventListener('visibilitychange', go);
       go();
     },
-    tick, add, ask, accept, ignore, remove, myCode, invite, answer, inbox,
+    tick, add, ask, again, accept, ignore, remove, myCode, invite, answer, inbox,
     room: () => room(),
     state: () => ({ code: account?.code || '', friends, requests, live, offline }),
   };

@@ -282,6 +282,8 @@ function hostGot(id, m) {
     return drawLobby();
   }
   if (m.t === 'chat') { const msg = CHAT.host(id, H.players.get(id), m); if (msg) toAll(msg); return; }
+  // Answered in the lobby too: silence makes a guest think the line is dead and reconnect.
+  if (m.t === 'ping') return toOne(id, { t: 'pong', c: m.c, h: performance.now() });
   const e = racerOf(id);
   if (m.t === 'pool') return toAll({ t: 'pool', id: e ? e.id : id, p: m.p });
   if (m.t === 'leave' && !e) return toAll({ t: 'left', id });
@@ -298,7 +300,6 @@ function hostGot(id, m) {
   if (m.t === 'soap') return toAll({ t: 'soap', from: e.id, s: +m.s || 0 });
   if (m.t === 'soaped') return toAll({ t: 'foam', id: e.id, by: m.by });
   if (m.t === 'pos' && !e.done) { e.state = m.s; e.v = +m.v || 0; e.at = +m.at || performance.now(); e.n = (e.n || 0) + 1; }
-  if (m.t === 'ping') return toOne(id, { t: 'pong', c: m.c, h: performance.now() });
   if (m.t === 'done' && !e.done) { e.hits = m.hits; finish(e); }
 }
 function hostGone(id) {
@@ -1802,13 +1803,27 @@ $('in-app').onclick = () => {
 function join(code) { LOG('join ' + code); go((location.protocol === 'https:' ? '' : 'online=1&') + 'room=' + encodeURIComponent(code)); }
 // App 1.5 hands a page change to the browser, but not a reload: change the address first, then reload.
 function go(query) { history.replaceState(null, '', location.pathname + (query && '?' + query)); location.reload(); }
+const askedAgain = new Set();
 const invitedNow = new Map(); // when each friend was last invited, so a double tap sends once
 // An invite waits until the race is over, then asks.
 function showInvite(v) {
-  if (!v || (race && race.live)) return $('invited').classList.remove('on');
+  if (race && race.live) return $('invited').classList.remove('on');
+  if (!v) return askPopup();
   $('inv-name').textContent = v.name + ' invites you';
+  $('inv-yes').textContent = 'Join';
   $('inv-yes').onclick = () => FRIENDS.answer(v.uid).finally(() => join(v.room));
   $('inv-no').onclick = () => { $('invited').classList.remove('on'); FRIENDS.answer(v.uid).catch(() => {}); };
+  $('invited').classList.add('on');
+}
+function askPopup() {
+  const { requests, friends } = FRIENDS.state(), later = store.get('laterAsks', []);
+  const uid = Object.keys(requests).find(u => !friends[u] && !later.includes(u));
+  if (!uid) return $('invited').classList.remove('on');
+  const done = () => { $('invited').classList.remove('on'); };
+  $('inv-name').textContent = requests[uid].name + ' wants to be friends';
+  $('inv-yes').textContent = 'Add';
+  $('inv-yes').onclick = () => { done(); FRIENDS.accept(uid).catch(() => {}); };
+  $('inv-no').onclick = () => { done(); store.set('laterAsks', [...later, uid].slice(-30)); };   // still in Friends
   $('invited').classList.add('on');
 }
 function drawFriends() {
@@ -1845,6 +1860,11 @@ function drawFriends() {
     const buttons = [];
     if (elsewhere && !here) buttons.push(button('Join', () => join(l.room), 'go'));
     if (l.mutual && !here && FRIENDS.room()) buttons.push(ask);
+    if (l.mutual === false) {
+      const re = button(askedAgain.has(uid) ? 'Sent' : 'Ask again', () => FRIENDS.again(uid).then(() => { askedAgain.add(uid); drawFriends(); }), 'go');
+      re.disabled = askedAgain.has(uid);
+      buttons.push(re);
+    }
     if (!(elsewhere && !here)) buttons.push(remove);
     const label = row(f.name, here ? 'In your room' : elsewhere ? 'Playing now' : l.mutual ? 'Not in your room' : 'Waiting for them to add you', buttons, l.playing);
     label.onclick = () => {
