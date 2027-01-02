@@ -1656,6 +1656,7 @@ function keepSmooth(dt) {
 // ---------- loop ----------
 let prev = performance.now();
 function frame() {
+  requestAnimationFrame(frame);     // asked for first: one bad frame must not freeze the screen for good
   const now = performance.now(), dt = Math.min(.05, (now - prev) / 1000);
   prev = now;
   clock.value = now / 1000 % 1000;
@@ -1665,6 +1666,5 @@ function frame() {
   if (!race || race.away) demoTick(dt);
   renderer.render(scene, camera);
   keepSmooth(dt);
-  requestAnimationFrame(frame);
 }
 
