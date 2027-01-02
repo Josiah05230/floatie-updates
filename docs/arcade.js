@@ -35,8 +35,8 @@ function drawArcade() {
   for (const el of $('format').children) {
     el.classList.toggle('sel', el.dataset.f === format);
     el.disabled = !HOST;
-    el.textContent = el.dataset.f === 'cup' && round ? `Cup ${round + 1}/${CUP_RACES}` : el.dataset.f[0].toUpperCase() + el.dataset.f.slice(1);
-    el.onclick = () => { H.format = el.dataset.f; H.cup = null; store.set('format', H.format); sendLobby(); drawArcade(); };
+    el.textContent = el.dataset.f.endsWith('cup') && el.dataset.f === format && round ? `${round + 1}/${CUP_RACES}` : { race: 'Race', cup: 'Cup', teams: 'Teams', teamcup: 'Team Cup' }[el.dataset.f];
+    el.onclick = () => { if (H.format !== el.dataset.f) H.cup = null; H.format = el.dataset.f; store.set('format', H.format); sendLobby(); drawArcade(); };
   }
   for (const el of games.children) { el.classList.toggle('sel', el.dataset.game === now); el.disabled = !HOST; }
   levels.hidden = now !== 'beat';

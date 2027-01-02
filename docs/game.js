@@ -351,8 +351,9 @@ function hostStart() {
   const ents = new Map();
   for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk });
   const format = GAMES[H.game] && H.game !== 'slide' ? 'race' : H.format;
-  if (format !== 'cup') H.cup = null;
-  else H.cup ||= { round: 0, points: {}, names: {}, bots: null };
+  const isCup = format.endsWith('cup'), isTeams = format.startsWith('team');
+  if (!isCup) H.cup = null;
+  else H.cup ||= { round: 0, points: {}, names: {}, bots: null, side: {}, sum: [0, 0] };
   // A cup keeps the same bots to the end.
   if (H.bots && H.cup?.bots) for (const b of H.cup.bots) { if (ents.size < cfg.field) ents.set(b.id, { ...b }); }
   else if (H.bots) {
@@ -363,12 +364,18 @@ function hostStart() {
       ents.set('bot' + i, { id: 'bot' + i, name: d.name, skin: d.id, bot: { aim: 0, t: 0, skill: low + Math.random() * spread } });
     }
   }
-  if (H.cup) H.cup.bots = [...ents.values()].filter(e => e.bot).map(e => ({ ...e, bot: { ...e.bot } }));
   // Teams: people are dealt out first, so each side gets its share.
-  if (format === 'teams') {
-    const people = [...ents.values()].filter(e => !e.bot).sort(() => Math.random() - .5);
-    [...people, ...[...ents.values()].filter(e => e.bot)].forEach((e, i) => { e.team = i % 2; });
+  // In a team cup everyone stays on their side; newcomers fill the smaller one.
+  if (isTeams) {
+    const side = H.cup?.side || {}, who = e => e.bot ? e.id : e.key, count = [0, 0], fresh = [];
+    for (const e of ents.values()) {
+      if (who(e) in side) count[e.team = side[who(e)]]++;
+      else fresh.push(e);
+    }
+    const people = fresh.filter(e => !e.bot).sort(() => Math.random() - .5);
+    for (const e of [...people, ...fresh.filter(e => e.bot)]) count[side[who(e)] = e.team = count[1] < count[0] ? 1 : 0]++;
   }
+  if (H.cup) H.cup.bots = [...ents.values()].filter(e => e.bot).map(e => ({ ...e, bot: { ...e.bot } }));
   let lane = 0;
   const n = ents.size;
   for (const e of ents.values()) e.lane = n > 1 ? (lane++ / (n - 1) - .5) * 1.8 : 0;
@@ -425,14 +432,15 @@ function conclude(R, order) {
   store.set('plays', plays);
   H.race = null;
   const msg = { t: 'over', order: order.map(({ id, name, time, score, team }) => ({ id, name, time, score, team })) };
-  if (R.format === 'teams') {
-    const sum = [0, 0];
+  if (R.format.startsWith('team')) {
+    // A team cup adds up every race so far.
+    const sum = R.format === 'teamcup' && H.cup ? H.cup.sum : [0, 0];
     order.forEach((e, i) => { sum[e.team] += POINTS[i] || 0; });
-    msg.teams = { sum, won: sum[0] === sum[1] ? order[0].team : sum[1] > sum[0] ? 1 : 0 };
+    msg.teams = { sum: [...sum], won: sum[0] === sum[1] ? order[0].team : sum[1] > sum[0] ? 1 : 0 };
   }
-  if (R.format === 'cup' && H.cup) {
+  if (R.format.endsWith('cup') && H.cup) {
     const cup = H.cup, who = e => e.bot ? e.id : e.key;
-    order.forEach((e, i) => { cup.points[who(e)] = (cup.points[who(e)] || 0) + (POINTS[i] || 0); cup.names[who(e)] = { id: e.id, name: e.name }; });
+    order.forEach((e, i) => { cup.points[who(e)] = (cup.points[who(e)] || 0) + (POINTS[i] || 0); cup.names[who(e)] = { id: e.id, name: e.name, team: e.team }; });
     cup.round++;
     // Level on points: whoever did better just now.
     const now = order.map(who), place = k => now.includes(k) ? now.indexOf(k) : 99;
@@ -1103,7 +1111,7 @@ function showResults(order, { teams, cup } = {}) {
     const li = document.createElement('li');
     li.className = o.id === myId ? 'me' : '';
     li.append(Object.assign(document.createElement('span'), { textContent: `${ordinal(i + 1)}  ${o.name}` }), Object.assign(document.createElement('span'), { textContent: cup ? o.pts + ' pts' : o.score || clockTime(o.time) }));
-    if (teams) li.style.borderLeft = `5px solid #${TEAM_RING[o.team].toString(16).padStart(6, '0')}`;
+    if (teams) li.style.borderLeft = `5px solid #${(TEAM_RING[o.team] ?? 0).toString(16).padStart(6, '0')}`;
     li.firstChild.style.whiteSpace = 'pre';
     $('rlist').append(li);
   });
@@ -1111,7 +1119,8 @@ function showResults(order, { teams, cup } = {}) {
   $('rlist').classList.toggle('two', rows.length > 6);
   $('rlist').style.gridTemplateRows = rows.length > 12 ? `repeat(${Math.ceil(Math.min(ROWS, rows.length) / 2)},auto)` : '';
   const last = cup && cup.round >= cup.of;
-  $('rtitle').textContent = teams ? `${TEAM_NAME[teams.won]} wins ${teams.sum[teams.won]} - ${teams.sum[1 - teams.won]}`
+  const score = teams && `${teams.sum[teams.won]} - ${teams.sum[1 - teams.won]}`;
+  $('rtitle').textContent = teams ? !cup ? `${TEAM_NAME[teams.won]} wins ${score}` : last ? `${TEAM_NAME[teams.won]} wins the cup ${score}` : `Race ${cup.round}/${cup.of}: ${TEAM_NAME[teams.won]} leads ${score}`
     : cup ? last ? (cup.table[0].id === myId ? 'You win the cup!' : `${cup.table[0].name} wins the cup`) : `Cup: race ${cup.round} of ${cup.of}`
     : order[0]?.id === myId ? 'You win!' : 'Results';
   show('results');
@@ -1119,7 +1128,7 @@ function showResults(order, { teams, cup } = {}) {
   const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays, record())), ...WORLDS.filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];
   const before = unlocked(), place = order.findIndex(o => o.id === myId);
   const cupPlace = last ? cup.table.findIndex(o => o.id === myId) : -1;
-  const mySide = teams && order[place]?.team === teams.won;
+  const mySide = teams && (!cup || last) && order[place]?.team === teams.won;
   const bonus = place < 0 || race.paid ? 0 : ([50, 35, 25][place] || 15) + ([100, 60, 40][cupPlace] || 0) + (mySide ? 20 : 0);
   if (bonus) { race.paid = true; earnCoins(bonus); }
   const total = bonus + (race.coins?.size || 0);
