@@ -11,6 +11,8 @@ const GAMES = {
   bombs: { name: 'Splash Bombs', art: '<circle cx="11" cy="14" r="7"/><path d="M15 8l3-3M19 2v2M22 5h-2"/>' },
   tiles: { name: 'Sinking Tiles', art: '<path d="M3 5h7v7H3zM14 5h7v7h-7zM3 15h7v5H3zM14 18l3 3 4-4"/>' },
   hop: { name: 'Lily Hop', art: '<path d="M5 19c2-14 12-14 14 0M15 16l4 3 2-5"/>' },
+  golf: { name: 'Floatie Golf', art: '<path d="M7 21V3l10 4-10 4M4 21h14"/>' },
+  tide: { name: 'Tide Stacker', art: '<path d="M4 4h5v5H4zM9 9h5v5H9zM14 9h5v5h-5zM2 19c3-3 5 3 10 0s7 3 10 0"/>' },
   beat: { name: 'Splash Beat', art: '<path d="M3 19h18M5 19c0-9 7-12 10-6M13 13h4v-4M19 3v8M19 3l3 2"/>' },
 };
 const MINI = {};                       // games with their own scene: { start, tick, msg, host, hostTick }

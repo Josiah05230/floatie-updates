@@ -65,5 +65,6 @@ const KIT = (() => {
   }
   const dropped = (id) => { const c = race.cars.get(id); return c.gone || (id === myId && race.out); };
   const left = () => [...race.cars.keys()].filter(id => !dropped(id)).length;
-  return { add, lit, plain, group, sea, over, touch, stick, keys, face, stand, dropped, left };
+  const drag = () => p;
+  return { drag, add, lit, plain, group, sea, over, touch, stick, keys, face, stand, dropped, left };
 })();
