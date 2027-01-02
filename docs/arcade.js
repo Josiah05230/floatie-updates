@@ -7,6 +7,7 @@ const GAMES = {
   last: { name: 'Last Splash', art: '<path d="M2 15c3-9 9-10 12-6-4 0-4 6 1 6 2 0 4-1 5-3 1 5-3 9-8 9H2zM17 5h.01M21 8h.01"/>' },
   pool: { name: 'Bumper Pool', art: '<circle cx="7.5" cy="14" r="4.5"/><circle cx="17" cy="10" r="4.5"/><path d="M11.5 11.5l1 .8M3 5l3 2M21 19l-3-2"/>' },
   paddle: { name: 'Paddle Splash', art: '<path d="M4 20h10M10 4h10"/><circle cx="12" cy="12" r="2.5"/>' },
+  wake: { name: 'Wake Riders', art: '<path d="M3 20c0-8 10-2 10-9"/><circle cx="15" cy="7" r="3"/>' },
   beat: { name: 'Splash Beat', art: '<path d="M3 19h18M5 19c0-9 7-12 10-6M13 13h4v-4M19 3v8M19 3l3 2"/>' },
 };
 const MINI = {};                       // games with their own scene: { start, tick, msg, host, hostTick }
