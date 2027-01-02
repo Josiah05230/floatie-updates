@@ -925,7 +925,7 @@ function raceTick(now, dt) {
   // The host talks many times a second during a race, so silence means the signal is gone.
   const lost = !HOST && (race.offline || (!race.over && left < -1.5 && now - race.heard > 1500));
   $('nosignal').style.display = $('nowhy').style.display = lost ? 'block' : 'none';
-  if (lost) $('nowhy').textContent = race.offline ? 'Reconnecting' : 'Host phone paused';
+  if (lost) $('nowhy').textContent = race.offline ? 'Reconnecting' : 'Waiting for host';
   if (race.offline && now - race.offline > 45000) { endRace(); return show('menu'); }
   race.boxes.forEach((b, i) => { b.visible = !T.taken.has('i' + i); b.rotation.set(.5, now / 600 + i, .3); });
   if (me) {
