@@ -38,7 +38,11 @@ const RACERS = (() => {
     ['selfie', 'Selfie', 0, 0x0a84ff, false, 3], ['burger', 'Patty', 0, 0x34c759, false, 15], ['robot', 'Bolts', 0, 0xff9500, false, 30],
     ['goldie', 'King Goldie', 50, 0xffbf1f, true], ['axolotl', 'Axel', 100, 0x00c7be, true],
     ['dragon', 'Sir Dragon', 200, 0x7b4fd6, true], ['whale', 'Rainbow Whale', 500, 0xff2d92, true],
-  ].map(([id, name, wins, ring, secret, plays]) => ({ id, name, wins, ring, secret, plays }));
+    // Hidden until found. The last entry names the record that finds them.
+    ['ghost', 'Boo', 0, 0x8e5cf0, true, 0, ['snipes', 5]], ['alien', 'Zorp', 0, 0x8cf04a, true, 0, ['far', 2000]],
+    ['taco', 'Taco Tony', 0, 0xd0262e, true, 0, ['got', 2500]], ['narwhal', 'Nibbles', 35, 0xff8fd0, true],
+    ['shark', 'Chompers', 0, 0xffd60a, true, 75], ['sloth', 'Snoozy', 0, 0x4cc38a, true, 150],
+  ].map(([id, name, wins, ring, secret, plays, need]) => ({ id, name, wins, ring, secret, plays, need }));
   const byId = Object.fromEntries(list.map(r => [r.id, r]));
   // A face arrives as a small picture; it is rounded off once it has loaded.
   const faces = {};
@@ -94,6 +98,6 @@ const RACERS = (() => {
   // Ring colours a player can pick instead of the racer's own.
   const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
   // Some racers want wins, some just want you to have played.
-  const earned = (r, wins, plays) => r.plays ? plays >= r.plays : wins >= r.wins;
+  const earned = (r, wins, plays, record) => r.need ? (record?.[r.need[0]] || 0) >= r.need[1] : r.plays ? plays >= r.plays : wins >= r.wins;
   return { list, byId, make, face, colours, earned, rides, rideById };
 })();

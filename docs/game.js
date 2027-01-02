@@ -25,7 +25,7 @@ const purse = () => (record().got || 0) - (record().spent || 0);
 const owns = key => !!record().owned?.includes(key);
 const earnCoins = n => store.set('record', { ...record(), got: (record().got || 0) + n });
 const price = x => x.plays ? 40 + x.plays * 20 : Math.min(2000, 80 + x.wins * 40);
-const has = (kind, x) => RACERS.earned(x, myWins, myPlays) || owns(kind + ':' + x.id);
+const has = (kind, x) => RACERS.earned(x, myWins, myPlays, record()) || owns(kind + ':' + x.id);
 
 // A short diary on each phone, sent to the game's database so a problem someone had can be looked up.
 function LOG(text) {
@@ -238,7 +238,7 @@ function hostGot(id, m) {
     }
     const w = winsOf(k);
     const bought = key => Array.isArray(m.owned) && m.owned.includes(key);
-    const ok = RACERS.byId[m.skin] && (RACERS.earned(RACERS.byId[m.skin], w, playsOf(k)) || bought('skin:' + m.skin));
+    const ok = RACERS.byId[m.skin] && (RACERS.earned(RACERS.byId[m.skin], w, playsOf(k), m) || bought('skin:' + m.skin));
     if (!H.players.has(id)) toOne(id, { t: 'chatlog', list: CHAT.history() });
     H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && (RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) || bought('ride:' + m.ride)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '', stats: { wins: w, plays: playsOf(k), ...cleanStats(m) } });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
@@ -460,7 +460,7 @@ function clientGot(m) {
     return;
   }
   if (m.t === 'you') {
-    answered = true; myConn = m.id; if (!race) myId = m.id; myWins = m.wins; myPlays = m.plays || 0;
+    answered = true; myConn = m.id; if (!race) myId = m.id; myWins = m.wins; myPlays = m.plays || 0; setTimeout(party, 300);
     const r = store.get('record', {});
     store.set('record', { ...r, wins: Math.max(myWins, r.wins || 0), plays: Math.max(myPlays, r.plays || 0) });
     drawGrid(); drawLooks();
@@ -701,7 +701,7 @@ function startRace(m) {
 function endRace() {
   SOUND.wind(0);
   marker.visible = false;
-  $('nosignal').style.display = 'none';
+  $('nosignal').style.display = $('nowhy').style.display = 'none';
   if (!race) return;
   scene.remove(race.group);
   for (const c of race.cars.values()) c.trail?.dispose();
@@ -924,7 +924,8 @@ function raceTick(now, dt) {
   }
   // The host talks many times a second during a race, so silence means the signal is gone.
   const lost = !HOST && (race.offline || (!race.over && left < -1.5 && now - race.heard > 1500));
-  $('nosignal').style.display = lost ? 'block' : 'none';
+  $('nosignal').style.display = $('nowhy').style.display = lost ? 'block' : 'none';
+  if (lost) $('nowhy').textContent = race.offline ? 'Reconnecting' : 'Host phone paused';
   if (race.offline && now - race.offline > 45000) { endRace(); return show('menu'); }
   race.boxes.forEach((b, i) => { b.visible = !T.taken.has('i' + i); b.rotation.set(.5, now / 600 + i, .3); });
   if (me) {
@@ -1048,7 +1049,7 @@ function showResults(order) {
   $('rtitle').textContent = order[0]?.id === myId ? 'You win!' : 'Results';
   show('results');
   // Wins arrive right after the results.
-  const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays)), ...[...SLIDES, ...SKIES, ...WORLDS].filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];
+  const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays, record())), ...[...SLIDES, ...SKIES, ...WORLDS].filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];
   const before = unlocked(), place = order.findIndex(o => o.id === myId);
   const bonus = place < 0 || race.paid ? 0 : [50, 35, 25][place] || 15;
   if (bonus) { race.paid = true; earnCoins(bonus); }
@@ -1059,7 +1060,37 @@ function showResults(order) {
   setTimeout(() => {
     const got = unlocked().filter(r => !before.includes(r));
     $('rnew').replaceChildren(...(total ? [coinText('+' + total), ' '] : []), got.length ? 'Unlocked: ' + got.map(r => r.name).join(', ') : '');
+    party();
   }, 400);
+}
+// A new character is a big deal: confetti, a fanfare and the new friend front and centre, one at a time.
+const NEWEST = ['ghost', 'alien', 'taco', 'narwhal', 'shark', 'sloth'];
+function party() {
+  if (!$('party').hidden || race && !$('results').classList.contains('on')) return;
+  const mine = RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays, record()));
+  // The first time, what you already had is old news.
+  const seen = store.get('partied', null) || mine.filter(r => !NEWEST.includes(r.id)).map(r => r.id);
+  const r = mine.find(x => !seen.includes(x.id));
+  store.set('partied', r ? [...seen, r.id] : seen);
+  if (!r) return;
+  $('party-title').textContent = r.secret ? 'SECRET FOUND!' : 'NEW FRIEND!';
+  $('party').classList.toggle('secret', !!r.secret);
+  $('party-img').src = thumb(r.id, cfg.ring, r.id === 'selfie' ? store.get('face', null) : null);
+  $('party-name').textContent = r.name;
+  const bits = $('confetti');
+  bits.replaceChildren(...Array.from({ length: r.secret ? 160 : 80 }, (_, i) => {
+    const b = document.createElement('i');
+    b.style.cssText = `left:${Math.random() * 100}%;background:hsl(${i * 47 % 360} 95% 60%);animation-delay:${Math.random() * 1.6}s;animation-duration:${2 + Math.random() * 2}s;--drift:${Math.random() * 160 - 80}px`;
+    return b;
+  }));
+  $('party').hidden = false;
+  [523, 659, 784, 1047, 784, 1047].forEach((f, i) => SOUND.note(f, i * .13, i === 5 ? .7 : .16, 'triangle', .16));
+  const done = () => { $('party').hidden = true; bits.replaceChildren(); setTimeout(party, 200); };
+  $('party-later').onclick = done;
+  $('party-wear').onclick = () => {
+    if (r.id !== 'selfie') { skin = r.id; store.set('skin', skin); drawGrid(); drawLooks(); hello(); }
+    done();
+  };
 }
 // Shows one page of a box's children, with arrows under it when there are more.
 function paged(box, per) {

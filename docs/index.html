@@ -51,6 +51,7 @@ svg{width:24px;height:24px;fill:currentColor;vertical-align:middle}
 #place sup{font-size:26px}
 #hud #speed{margin-left:auto}
 #nosignal{position:fixed;display:none;right:16px;top:calc(62px + env(safe-area-inset-top));width:40px;height:40px;padding:6px;border-radius:12px;background:rgba(11,11,13,.6);fill:none;stroke:#ff4f4f;stroke-width:2.4;stroke-linecap:round;pointer-events:none}
+#nowhy{position:fixed;display:none;right:16px;top:calc(106px + env(safe-area-inset-top));padding:3px 8px;border-radius:8px;background:rgba(11,11,13,.6);color:#ff8a8a;font-size:13px;pointer-events:none}
 #hud{position:fixed;left:0;right:0;top:calc(10px + env(safe-area-inset-top));display:none;justify-content:space-between;padding:0 14px;pointer-events:none;font-size:30px;text-shadow:0 2px 4px #000}
 #bar{position:fixed;right:10px;top:22%;height:56%;width:8px;border-radius:4px;background:rgba(0,0,0,.4);display:none}
 #bar i{position:absolute;width:16px;height:16px;left:-4px;margin-top:-8px;border-radius:8px;border:2px solid #fff}
@@ -229,6 +230,20 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 #joinable{display:flex;gap:8px;width:100%;max-width:440px}
 #joinable:empty{display:none}
 #joinable button{flex:1;min-width:0;background:#ffd23f;color:#0B0B0D;border:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#party{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(11,11,13,.95);overflow:hidden}
+#party[hidden]{display:none}
+#party h1{margin:0;font-size:34px;color:#ffd60a;text-align:center;animation:pulse .7s ease-in-out infinite alternate}
+#party h2{margin:0;font-size:28px}
+#party-art{position:relative;width:240px;height:240px;display:grid;place-items:center;animation:pop .6s cubic-bezier(.2,1.8,.4,1) both}
+#party-art::before{content:'';position:absolute;inset:-70px;border-radius:50%;background:repeating-conic-gradient(rgba(255,214,10,.28) 0 12deg,transparent 12deg 24deg);-webkit-mask:radial-gradient(closest-side,#000 40%,transparent);animation:spin 9s linear infinite}
+#party-img{position:relative;width:240px;height:240px;animation:dance 1s ease-in-out infinite alternate}
+#party button{width:240px;flex:none;position:relative}
+#confetti i{position:absolute;top:-16px;width:9px;height:15px;animation:fall linear infinite}
+@keyframes fall{to{transform:translate(var(--drift),110vh) rotate(900deg)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{to{transform:scale(1.1)}}
+@keyframes pop{from{transform:scale(0) rotate(-200deg)}}
+@keyframes dance{from{transform:rotate(-8deg)}to{transform:rotate(8deg) translateY(-10px)}}
 </style>
 </head>
 <body>
@@ -279,6 +294,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <div id="hud"><span id="got" class="coins"></span><span id="place"></span><span id="speed"></span></div>
 <div id="bar"></div>
 <svg id="nosignal" viewBox="0 0 24 24" aria-label="No signal"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16.2a5 5 0 0 1 6 0"/><path d="M12 20h.01M3 3l18 18"/></svg>
+<div id="nowhy"></div>
 <div id="big"></div>
 <div id="pop"></div>
 <button id="jump">HOP</button>
@@ -290,6 +306,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <button class="go" id="stay" style="max-width:300px">Keep racing</button>
 </div>
 
+<div id="party" hidden>
+  <div id="confetti"></div>
+  <h1 id="party-title"></h1>
+  <div id="party-art"><img id="party-img" alt=""></div>
+  <h2 id="party-name"></h2>
+  <button class="go" id="party-wear">Play as them</button>
+  <button id="party-later">Later</button>
+</div>
 <div class="screen" id="results">
   <h1 id="rtitle">Results</h1>
   <div class="panel"><ol id="rlist"></ol></div>
