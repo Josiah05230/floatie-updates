@@ -19,15 +19,37 @@ const SELFIE = (() => {
     stream = null;
     el('cam-video').srcObject = null;
   }
-  function state(s) {                       // 'live', 'shot' or 'file'
+  // Or draw a face by finger.
+  const pad = el('cam-draw'), ink = pad.getContext('2d');
+  let colour = '#222428', last = null;
+  const blank = () => { ink.fillStyle = '#ffe2bd'; ink.fillRect(0, 0, N, N); };
+  const spot = e => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * N / r.width, (e.clientY - r.top) * N / r.height]; };
+  function line(a, b) {
+    ink.strokeStyle = colour; ink.lineWidth = 12; ink.lineCap = 'round';
+    ink.beginPath(); ink.moveTo(...a); ink.lineTo(...b); ink.stroke();
+  }
+  pad.onpointerdown = e => { pad.setPointerCapture(e.pointerId); last = spot(e); line(last, last); };
+  pad.onpointermove = e => { if (!last) return; const to = spot(e); line(last, to); last = to; };
+  pad.onpointerup = pad.onpointercancel = () => { last = null; };
+  for (const c of ['#222428', '#ffffff', '#ff3b30', '#ff9500', '#ffd60a', '#34c759', '#0a84ff', '#ff2d92']) {
+    const b = Object.assign(document.createElement('button'), { ariaLabel: 'Colour ' + c });
+    b.style.background = c;
+    b.classList.toggle('sel', c === colour);
+    b.onclick = () => { colour = c; for (const o of el('cam-inks').children) o.classList.toggle('sel', o === b); };
+    el('cam-inks').append(b);
+  }
+  function state(s) {                       // 'live', 'shot', 'file' or 'draw'
+    pad.hidden = el('cam-inks').hidden = el('cam-clear').hidden = s !== 'draw';
+    el('cam-pen').hidden = s === 'draw' || s === 'shot';
     el('cam-box').hidden = s !== 'live';
     el('cam-shot').hidden = s !== 'shot';
     el('cam-take').hidden = s !== 'live';
-    el('cam-use').hidden = el('cam-retake').hidden = s !== 'shot';
+    el('cam-use').hidden = s !== 'shot' && s !== 'draw';
+    el('cam-retake').hidden = s !== 'shot';
     el('cam-flip').hidden = s !== 'live';
     // The app's picker only offers saved pictures; a browser can also open the camera app.
     el('cam-open').hidden = s !== 'file' || !!window.Android;
-    el('cam-pick').hidden = s === 'shot' || s === 'none';
+    el('cam-pick').hidden = s === 'shot' || s === 'draw' || s === 'none';
   }
   function close() { stop(); el('selfie').classList.remove('on'); }
   async function live() {
@@ -60,7 +82,9 @@ const SELFIE = (() => {
   el('cam-take').onclick = () => { const v = el('cam-video'); if (v.videoWidth) preview(square(v, v.videoWidth, v.videoHeight, .8, facing === 'user')); };
   el('cam-retake').onclick = live;
   el('cam-cancel').onclick = close;
-  el('cam-use').onclick = () => { const url = made; close(); done(url); };
+  el('cam-pen').onclick = () => { stop(); el('cam-msg').textContent = ''; blank(); made = null; state('draw'); };
+  el('cam-clear').onclick = blank;
+  el('cam-use').onclick = () => { const url = pad.hidden ? made : pad.toDataURL('image/jpeg', .9); close(); done(url); };
   el('cam-flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; live(); };
   el('cam-open').onclick = () => el('cam-file').click();
   el('cam-pick').onclick = () => el('cam-any').click();

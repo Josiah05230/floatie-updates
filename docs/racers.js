@@ -66,6 +66,11 @@ const RACERS = (() => {
     ['cow', 'Moo-na', 0xff2d92, 12], ['bee', 'Buzz', 0x00c7be, 10], ['mushroom', 'Fun Guy', 0x34c759, 10], ['swirl', 'Sundae', 0x5e5ce6, 10],
     ['jelly', 'Wobbles', 0xff9500, 6], ['llama', 'Dolly', 0x4cc38a, 6], ['trex', 'Rex', 0xffd60a, 5], ['goldspud', 'GOLDEN SPUD', 0xffbf1f, 2]])
     list.push({ id, name, wins: 0, ring, odds, cap: true });
+  // Big coin buys: an old friend at a silly size. Only the look changes.
+  for (const [id, name, ring, base, size, cost] of [['tiny', 'Pocket Frog', 0x34c759, 'frog', [.55, .55, .55], 1500],
+    ['tall', 'Long Biscuit', 0xff9500, 'corgi', [.85, 1.9, .85], 2000], ['flat', 'Flat Toasty', 0xff5c5c, 'toast', [1.7, .5, 1.5], 2500],
+    ['mega', 'MEGA Quackers', 0x0a84ff, 'duck', [1.8, 1.8, 1.8], 3500], ['titan', 'TITAN REX', 0xffbf1f, 'trex', [2, 2, 2], 6000]])
+    list.push({ id, name, wins: 0, ring, base, size, cost });
   const byId = Object.fromEntries(list.map(r => [r.id, r]));
   // A face arrives as a small picture; it is rounded off once it has loaded.
   const faces = {};
@@ -96,14 +101,18 @@ const RACERS = (() => {
   ].map(([id, name, wins, plays]) => ({ id, name, wins, plays }));
   const rideById = Object.fromEntries(rides.map(r => [r.id, r]));
   // These are one lump (or a photo): they keep their own head and lend it to nobody.
-  const canMix = id => !!byId[id] && !['selfie', 'ghost', 'potato', 'goldspud'].includes(id);
+  const canMix = id => !!byId[id] && !byId[id].base && !['selfie', 'ghost', 'potato', 'goldspud'].includes(id);
   // `head` is another rider whose head this one wears.
   function make(id, colour, url, ride, head) {
     const r = byId[id] || list[0];
     const g = new THREE.Group();
     const ring = colour ?? r.ring;
     if (head && head !== r.id && canMix(head) && canMix(r.id)) g.add(half(r.id, ring, false), half(head, ring, true));
-    else g.add(model(r.id, ring));
+    else {
+      const body = model(r.base || r.id, ring);
+      if (r.size) { body.scale.set(...r.size); body.position.y = .5 * (1 - r.size[1]); }   // stays sat in the ride
+      g.add(body);
+    }
     if (r.id === 'selfie') {
       if (url) {
         // A huge flat head, facing whoever is looking, wobbling like a bobblehead.
@@ -125,6 +134,6 @@ const RACERS = (() => {
   // Ring colours a player can pick instead of the racer's own.
   const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
   // Some racers want wins, some just want you to have played.
-  const earned = (r, wins, plays, record) => r.cap ? false : r.need ? (record?.[r.need[0]] || 0) >= r.need[1] : r.plays ? plays >= r.plays : wins >= r.wins;
+  const earned = (r, wins, plays, record) => r.cap || r.cost ? false : r.need ? (record?.[r.need[0]] || 0) >= r.need[1] : r.plays ? plays >= r.plays : wins >= r.wins;
   return { model, list, byId, canMix, make, face, colours, earned, rides, rideById };
 })();

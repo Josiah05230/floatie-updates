@@ -24,7 +24,7 @@ const record = () => store.get('record', {});
 const purse = () => (record().got || 0) - (record().spent || 0);
 const owns = key => !!record().owned?.includes(key);
 const earnCoins = n => store.set('record', { ...record(), got: (record().got || 0) + n });
-const price = x => x.plays ? 40 + x.plays * 20 : Math.min(2000, 80 + x.wins * 40);
+const price = x => x.cost || (x.plays ? 40 + x.plays * 20 : Math.min(2000, 80 + x.wins * 40));
 const has = (kind, x) => RACERS.earned(x, myWins, myPlays, record()) || owns(kind + ':' + x.id);
 // One perk at a time, bought with coins.
 const PERKS = [{ id: 'boost', name: 'Head Start', icon: 'flash', cost: 150 }, { id: 'magnet', name: 'Coin Magnet', icon: 'magnet', cost: 200 },
@@ -93,6 +93,10 @@ const thumb = (() => {
   s.add(key);
   return (id, ring = null, face = null, ride = 'tube', head = null) => made[id + ring + face + ride + head] || (() => {
     const m = RACERS.make(id, ring, face, ride, head);
+    // The giant ones need the camera further back.
+    const size = RACERS.byId[id]?.size, k = size ? Math.max(1, .82 * Math.max(...size)) : 1, mid = .9 * Math.sqrt(k);
+    c.position.set(1.6 * k, mid + 1.4 * k, -4 * k);
+    c.lookAt(0, mid, 0);
     s.add(m);
     r.render(s, c);
     s.remove(m);
@@ -380,7 +384,7 @@ function hostStart() {
   for (const b of H.cup?.bots || []) if (ents.size < field) ents.set(b.id, { ...b });
   if (ents.size < field) {
     const [low, spread] = SKILL[cfg.skill], used = new Set([...ents.values()].map(e => e.bot && e.skin));
-    const names = RACERS.list.filter(r => !r.secret && r.id !== 'selfie' && !used.has(r.id)).sort(() => Math.random() - .5);
+    const names = RACERS.list.filter(r => !r.secret && !r.cost && r.id !== 'selfie' && !used.has(r.id)).sort(() => Math.random() - .5);
     for (let i = 0, n = 0; ents.size < field; i++) {
       if (ents.has('bot' + i)) continue;
       const d = names[n++];
@@ -1300,7 +1304,7 @@ function offer(kind, x, how, redraw) {
     else if (kind !== 'skin') { looks[kind] = x.id; store.set(kind, x.id); }
     say(); redraw(); drawLooks(); hello();
   };
-  say(`${how} or `, buy, ' ', coinText(purse()));
+  say(x.cost ? `${how} ` : `${how} or `, buy, ' ', coinText(purse()));
 }
 // The Rider tab picks a whole rider, or just a head to put on the one you have.
 let heads = false;
@@ -1312,7 +1316,7 @@ function drawGrid() {
   for (const r of RACERS.list) {
     if (heads && !RACERS.canMix(r.id)) continue;
     const b = document.createElement('button'), locked = !has('skin', r);
-    const need = r.cap ? 'Capsule' : r.plays ? `${r.plays} race${r.plays > 1 ? 's' : ''}` : `${r.wins} win${r.wins > 1 ? 's' : ''}`;
+    const need = r.cap ? 'Capsule' : r.cost ? `${r.cost} coins` : r.plays ? `${r.plays} race${r.plays > 1 ? 's' : ''}` : `${r.wins} win${r.wins > 1 ? 's' : ''}`;
     if (locked && r.secret) continue;
     b.className = 'tile' + (locked ? ' lock' : '') + (r.id === (heads ? head || skin : skin) ? ' sel' : '');
     b.dataset.id = r.id;
@@ -1320,7 +1324,7 @@ function drawGrid() {
     b.innerHTML = `<img src="${thumb(r.id, cfg.ring, face)}" alt=""><span>${locked ? need : r.name}</span>`;
     b.onclick = () => {
       if (locked && r.cap) return say('Found in the capsule machine, in the Shop tab ', coinText(purse()));
-      if (locked) return offer('skin', r, r.plays ? `Play ${r.plays - myPlays} more` : `Win ${r.wins - myWins} more`, drawGrid);
+      if (locked) return offer('skin', r, r.cost ? 'Coins only:' : r.plays ? `Play ${r.plays - myPlays} more` : `Win ${r.wins - myWins} more`, drawGrid);
       say();
       if (heads) {
         if (!RACERS.canMix(skin)) return say('This rider keeps its own head');
