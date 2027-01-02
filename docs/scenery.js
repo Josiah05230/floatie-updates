@@ -82,6 +82,53 @@ const NOISE_GLSL = `
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`;
 
+// ---- land: lumpy hills, mountains and islands, coloured by height
+const hash2 = (x, z) => { const v = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return v - Math.floor(v); };
+function bumps(x, z) {                                   // smooth value noise, 0..1
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const rough = (x, z) => bumps(x, z) * .6 + bumps(x * 2.3 + 5, z * 2.3) * .28 + bumps(x * 5.1, z * 5.1 + 9) * .12;
+// A disc with shape: height(k, a, x, z) and reach(a) round the rim, painted by colour(k, y, x, z); k runs 0 centre to 1 rim.
+function landGeo(rings, sides, height, reach, colour) {
+  const pos = [], col = [], idx = [];
+  for (let i = 0; i <= rings; i++) for (let j = 0; j <= sides; j++) {
+    const k = i / rings, a = j % sides / sides * Math.PI * 2, r = k * reach(a), x = Math.cos(a) * r, z = Math.sin(a) * r, y = height(k, a, x, z);
+    pos.push(x, y, z);
+    const c = colour(k, y, x, z);
+    col.push(c.r, c.g, c.b);
+  }
+  for (let i = 0; i < rings; i++) for (let j = 0; j < sides; j++) {
+    const a = i * (sides + 1) + j, b = a + 1, c = a + sides + 1, d = c + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+const shade = (hex, k) => new THREE.Color(hex).offsetHSL(0, 0, k);
+// A mountain one unit across and one high, with ridges down its sides.
+function peakGeo(seed, low, rock, cap) {
+  const ridge = a => 1 + (rough(Math.cos(a) * 2.6 + seed, Math.sin(a) * 2.6) - .5) * .9;
+  const L = new THREE.Color(low), R = new THREE.Color(rock), C = new THREE.Color(cap);
+  return landGeo(16, 40, (k, a, x, z) => Math.max(0, Math.pow(1 - k, 1.45) + (rough(x * 5 + seed, z * 5) - .5) * .3 * Math.min(1, k * 4) * (1 - k * .6)), a => ridge(a),
+    (k, y, x, z) => {
+      const h = y + (rough(x * 9, z * 9 + seed) - .5) * .18;
+      return (h > .56 ? C : h > .24 ? R : L).clone().offsetHSL(0, 0, (rough(x * 14, z * 14) - .5) * .1);
+    });
+}
+// A low island one unit across: beach, then grass rising to a knoll, with an uneven shore.
+function isleGeo(seed, sand, grass, dark) {
+  const S = new THREE.Color(sand), G = new THREE.Color(grass), D = new THREE.Color(dark);
+  return landGeo(12, 32, (k, a, x, z) => k > .97 ? -.08 : k > .74 ? .07 * (1 - k) / .26 + .01 : .07 + (1 - (k / .74) ** 2) * (.25 + rough(x * 3 + seed, z * 3) * .45),
+    a => .75 + rough(Math.cos(a) * 2 + seed, Math.sin(a) * 2) * .6,
+    (k, y, x, z) => (k > .72 ? S : rough(x * 6 + seed, z * 6) > .55 ? D : G).clone().offsetHSL(0, 0, (rough(x * 11, z * 11) - .5) * .09));
+}
+
 function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   const { N, pts, length, coins, kick, ramps, boosts, buoys, at, surface, rand, minY } = T;
   if (world.floor) theme = world.floor;                 // a place of its own paints its own run
@@ -328,23 +375,38 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
     return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: 8 + rand() * 22, y: rand() };
   });
   if (world.floor) {
-    const spots = spotsBy.flat(), flat = matte(world.ground), under = matte(new THREE.Color(world.ground).multiplyScalar(.6));
-    many(new THREE.CylinderGeometry(1.5, 1.3, .3, 18), flat, spots, (d, o) => { d.position.copy(o.p); d.position.y -= .15 * o.r; d.scale.setScalar(o.r); });
-    many(new THREE.ConeGeometry(1.3, 1.5, 12), under, spots, (d, o) => { d.position.copy(o.p); d.position.y -= 1.05 * o.r; d.scale.setScalar(o.r); d.rotation.x = Math.PI; });
+    const spots = spotsBy.flat(), painted = own(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const top = shade(world.ground, 0), patch = shade(world.ground, -.07), dirt = new THREE.Color(world.ground).multiplyScalar(.75).offsetHSL(0, 0, .02);
+    for (let v = 0; v < 3; v++) {
+      const some = spots.filter((_, i) => i % 3 === v);
+      // the top stays flat in the middle for the things standing on it
+      many(landGeo(8, 28, (k, a, x, z) => k > .97 ? -.22 : -(k ** 4) * .06, a => 1.25 + rough(Math.cos(a) * 2 + v * 7, Math.sin(a) * 2) * .55,
+        (k, y, x, z) => (k > .9 ? dirt : rough(x * 3 + v, z * 3) > .55 ? patch : top)), painted, some, (d, o) => { d.position.copy(o.p); d.scale.setScalar(o.r); });
+      many(landGeo(10, 28, (k, a, x, z) => -.14 - (1 - k) ** 1.3 * (1.5 + rough(x * 4 + v, z * 4) * .9), a => 1.2 + rough(Math.cos(a) * 2 + v * 7, Math.sin(a) * 2) * .5,
+        (k, y, x, z) => dirt.clone().offsetHSL(0, 0, (rough(y * 4, x * 5) - .6) * .22)),
+        own(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })), some, (d, o) => { d.position.copy(o.p); d.scale.setScalar(o.r); });
+    }
     spotsBy.forEach((list, k) => prop(world.props[k], list));
-    const floor = add(new THREE.CircleGeometry(1700, 48), flat);
-    floor.rotation.x = -Math.PI / 2;
+    const swell = (x, z) => (rough(x / 110 + 3, z / 110) - .45) * 34 * Math.min(1, Math.hypot(x, z) / 120);
+    const floor = add(landGeo(110, 128, (k, a, x, z) => swell(x, z), () => 1700, (k, y, x, z) => {
+      const n = rough(x / 45, z / 45 + 8);
+      return (n > .58 ? patch : n < .4 ? shade(world.ground, .05) : top).clone().offsetHSL(0, 0, y * .0025);
+    }), painted);
     floor.position.y = ground;
-    const below = spread(90, 40, 620).map((o, k) => ({ p: new THREE.Vector3(o.x, ground, o.z), r: 7 + o.y * 12, turn: o.y * 40, k: k % 4 }));
+    const below = spread(90, 40, 620).map((o, k) => ({ p: new THREE.Vector3(o.x, ground + swell(o.x, o.z), o.z), r: 7 + o.y * 12, turn: o.y * 40, k: k % 4 }));
     world.props.forEach((name, k) => prop(name, below.filter(o => o.k === k)));
-    const far = spread(34, 850, 1150);
-    many(new THREE.ConeGeometry(1, 1, 7), matte(world.hills), far, (d, o) => { d.position.set(o.x, ground + o.r * 3, o.z); d.scale.set(o.r * 7, o.r * 6, o.r * 7); });
+    const far = spread(40, 800, 1150);
+    for (let v = 0; v < 3; v++) many(peakGeo(v * 13 + 1, shade(world.hills, -.07), world.hills, shade(world.hills, .2)), painted, far.filter((_, i) => i % 3 === v),
+      (d, o) => { d.position.set(o.x, ground - 4, o.z); d.scale.set(o.r * 10, o.r * 7, o.r * 10); d.rotation.y = o.y * 7; });
   } else {
   const [isles, airships, ducks, balls] = spotsBy;
   const put = (dy, sx, sy = sx, sz = sx) => (d, o) => { d.position.copy(o.p); d.position.y += dy * o.r; d.scale.set(sx * o.r, sy * o.r, sz * o.r); };
   const sandy = shiny({ color: 0xf6d98f, roughness: .9 }), leaf = matte(0x2fbf62), trunk = matte(0xa6713d);
-  many(new THREE.CylinderGeometry(1, .85, .35, 20), sandy, isles, put(0, 1.4));
-  many(new THREE.ConeGeometry(.85, 1.5, 12), matte(0x9b7653), isles, (d, o) => { put(-.9, 1.4)(d, o); d.rotation.x = Math.PI; });
+  const painted = own(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  many(isleGeo(2, 0xf6d98f, 0x52c463, 0x35a552), painted, isles, put(.05, 1.5, .8, 1.5));
+  many(landGeo(10, 28, (k, a, x, z) => -((1 - k) ** 1.3) * (1.6 + rough(x * 4, z * 4)), a => .75 + rough(Math.cos(a) * 2 + 2, Math.sin(a) * 2) * .6,
+    (k, y, x, z) => new THREE.Color(0x9b7653).offsetHSL(0, 0, (rough(y * 4, x * 5) - .6) * .25)),
+    own(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })), isles, put(-.02, 1.5));
   many(new THREE.CylinderGeometry(.08, .15, 1.6, 8), trunk, isles, put(.9, 1.2));
   const frond = new THREE.SphereGeometry(1, 12, 6);
   frond.scale(1, .1, .3); frond.translate(.8, 0, 0);
@@ -397,14 +459,24 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = ground;
 
-  const land = spread(55, 60, 600);
-  const at0 = (dy, sx, sy = sx, sz = sx) => (d, o) => { d.position.set(o.x, ground + dy * o.r, o.z); d.scale.set(sx * o.r, sy * o.r, sz * o.r); };
-  many(new THREE.CylinderGeometry(1, 1.3, .16, 20), sandy, land, at0(.05, 1));
-  many(new THREE.SphereGeometry(.8, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), matte(0x43b85c), land, at0(.1, 1, .7, 1));
-  many(new THREE.ConeGeometry(.22, .6, 8), matte(0x24884a), land, at0(.75, 1));
-  const peaks = spread(34, 850, 1150);
-  many(new THREE.ConeGeometry(1, 1, 7), matte(new THREE.Color(sky.sea).lerp(new THREE.Color(sky.top), .55)), peaks,
-    (d, o) => { d.position.set(o.x, ground + o.r * 3, o.z); d.scale.set(o.r * 7, o.r * 6, o.r * 7); });
+  const land = spread(60, 60, 600);
+  const at0 = (dy, sx, sy = sx, sz = sx, away = 0) => (d, o) => {
+    d.position.set(o.x + Math.cos(o.y * 9) * away * o.r, ground + dy * o.r, o.z + Math.sin(o.y * 9) * away * o.r); d.scale.set(sx * o.r, sy * o.r, sz * o.r);
+  };
+  for (let v = 0; v < 4; v++) many(isleGeo(v * 11 + 3, 0xf3d68c, 0x48b85a, 0x2f9a4c), painted, land.filter((_, i) => i % 4 === v),
+    (d, o) => { at0(.02, 1.35, 1.1)(d, o); d.rotation.y = o.y * 20; });
+  // palms and boulders on them
+  const palm = new THREE.SphereGeometry(1, 10, 6);
+  palm.scale(1, .09, .28); palm.translate(.85, 0, 0);
+  for (const away of [.18, -.3]) {
+    many(new THREE.CylinderGeometry(.035, .065, .8, 7), trunk, land, at0(.85, 1, 1, 1, away));
+    for (let k = 0; k < 6; k++) many(palm.clone(), leaf, land, (d, o) => { at0(1.25, .42, .42, .42, away)(d, o); d.rotation.set(0, k * 1.047 + o.y * 5, -.32, 'YXZ'); });
+  }
+  palm.dispose();
+  many(new THREE.IcosahedronGeometry(1, 0), own(new THREE.MeshLambertMaterial({ color: 0x8d8f99, flatShading: true })), land, at0(.16, .17, .13, .2, .6));
+  const peaks = spread(40, 800, 1150), far = new THREE.Color(sky.sea).lerp(new THREE.Color(sky.top), .55);
+  for (let v = 0; v < 3; v++) many(peakGeo(v * 13 + 1, far.clone().offsetHSL(0, 0, -.08), far, far.clone().lerp(new THREE.Color(0xffffff), .7)), painted, peaks.filter((_, i) => i % 3 === v),
+    (d, o) => { d.position.set(o.x, ground - 3, o.z); d.scale.set(o.r * 10, o.r * 8, o.r * 10); d.rotation.y = o.y * 7; });
 
   }
 
