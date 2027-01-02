@@ -721,10 +721,15 @@ function gotTaken(k) {
   if (typeof k === 'number') race.group.userData.takeRing(k);
 }
 
+// The selfies that decorate a course: whoever is racing with one, else your own.
+const partyFaces = ents => {
+  const worn = ents.filter(e => e.skin === 'selfie' && e.face).map(e => e.face);
+  return [...new Set(worn.length ? worn : [store.get('face', null)].filter(Boolean))];
+};
 function startRace(m) {
   endRace();
   dropDemo();
-  const world = myWorld(m.seed), sky = placeSky(world), track = makeTrack(m.seed, m.len, m.kind), bump = track.bump = m.bump || 0, group = track.mesh(clock, placeSlide(world), sky, world);
+  const world = myWorld(m.seed), sky = placeSky(world), track = makeTrack(m.seed, m.len, m.kind), bump = track.bump = m.bump || 0, group = track.mesh(clock, placeSlide(world), sky, world, partyFaces(m.ents));
   skyDome.set(sky);
   scene.add(group);
   race = { wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0, coins: new Set() };

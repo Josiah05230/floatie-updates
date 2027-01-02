@@ -439,5 +439,37 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
     back.rotateY(Math.PI);
     group.add(back);
   }
+  if (T.faces?.length) showOff(T.faces);
+  // Their faces everywhere: billboards by the run, giant balloon heads and a face on every buoy.
+  function showOff(urls) {
+    const maps = urls.map(u => RACERS.face(u).tag.map);
+    const clear = (p, gap) => !pts.some(o => o.p.distanceToSquared(p) < gap * gap);
+    const beside = (s, side, off, up) => { const F = at(s); return F.p.clone().addScaledVector(F.right, side * off).addScaledVector(F.up, up); };
+    const head = (k, size, pos) => {
+      const s = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: maps[k % maps.length], alphaTest: .5 })));
+      s.position.copy(pos);
+      s.scale.set(size, size, 1);
+      group.add(s);
+      return s;
+    };
+    for (let s = 55, n = 0; s < length - 30; s += 75, n++) {
+      const pos = beside(s, n % 2 ? 1 : -1, 10, 4);
+      if (!clear(pos, 7)) continue;
+      const board = add(new THREE.CircleGeometry(3.3, 32), own(new THREE.MeshBasicMaterial({ map: maps[n % maps.length], alphaTest: .5, side: THREE.DoubleSide })));
+      board.position.copy(pos);
+      board.lookAt(pos.clone().sub(at(s).fwd));
+      add(new THREE.TorusGeometry(3.3, .3, 8, 40), shiny({ color: 0xffd23f })).position.copy(pos);
+      group.children.at(-1).quaternion.copy(board.quaternion);
+      add(new THREE.CylinderGeometry(.22, .22, 9, 8), shiny({ color: 0xf4f7fb })).position.copy(pos).y -= 7.6;
+    }
+    for (let s = 130, n = 0; s < length; s += 190, n++) {
+      const pos = beside(s, n % 2 ? -1 : 1, 30, 8);
+      if (!clear(pos, 14)) continue;
+      const balloon = head(n + 1, 16, pos), y = pos.y;
+      balloon.onBeforeRender = () => { balloon.position.y = y + Math.sin(performance.now() / 900 + n) * 1.2; };
+      add(new THREE.CylinderGeometry(.08, .08, 14, 6), matte(0x333740)).position.copy(pos).y -= 14.6;
+    }
+    buoys.forEach((b, n) => head(n, 1.7, surface(b.s, b.a, 2.4)));
+  }
   return group;
 }
