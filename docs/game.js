@@ -1174,7 +1174,7 @@ function remember(o) {
   store.set('profiles', Object.fromEntries(Object.entries(seen).slice(-40)));
 }
 function drawLobby() {
-  if (SOCIAL && $('friends').classList.contains('on')) drawFriends();
+  if (SOCIAL) drawFriends();
   const p = $('players');
   p.textContent = '';
   for (const o of lobby.players) {
@@ -1450,7 +1450,8 @@ function showInvite(v) {
 function drawFriends() {
   const { code, friends, requests, live, offline } = FRIENDS.state();
   // Friends with a game open right now: one tap on the front screen puts you in it.
-  const open = HOST ? Object.entries(friends).filter(([uid]) => live[uid]?.playing && live[uid].room && live[uid].room !== ROOM).slice(0, 2) : [];
+  // Not offered once someone is in your room: hosting a group, you do not want to wander off to another.
+  const open = HOST && lobby.players.length < 2 ? Object.entries(friends).filter(([uid]) => live[uid]?.playing && live[uid].room && live[uid].room !== ROOM).slice(0, 2) : [];
   $('joinable').replaceChildren(...open.map(([uid, f]) => Object.assign(document.createElement('button'), { textContent: 'Join ' + f.name, onclick: () => join(live[uid].room) })));
   const list = $('f-list');
   $('f-code').textContent = code || '......';
