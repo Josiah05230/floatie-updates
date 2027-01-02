@@ -169,8 +169,14 @@ const FRIENDS = (() => {
     await db('PUT', 'profiles/' + account.uid, next);
     shown = JSON.stringify(next);
   }
-  // The app watches for these friends while it is closed.
+  // The app watches for these friends while it is closed, and is pushed invites at its push address.
+  let pushed = '';
   function watch() {
+    const token = window.Android?.pushToken?.() || '', at = account?.uid + token;
+    if (token && account?.uid && at !== pushed) {
+      pushed = at;
+      db('PUT', 'fcm/' + account.uid, { token }).catch(e => { pushed = ''; LOG('push address ' + e.message); });
+    }
     if (window.Android && Android.watch && account?.uid) Android.watch(JSON.stringify({ opts: store.get('alerts', {}), key: KEY, db: DB, uid: account.uid, refresh: account.refresh, friends: Object.keys(friends) }));
   }
   async function refresh() {
