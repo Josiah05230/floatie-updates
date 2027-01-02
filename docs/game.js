@@ -293,11 +293,12 @@ function hostGot(id, m) {
   }
   if (m.t === 'soap') return toAll({ t: 'soap', from: e.id, s: +m.s || 0 });
   if (m.t === 'soaped') return toAll({ t: 'foam', id: e.id, by: m.by });
-  if (m.t === 'pos' && !e.done) { e.state = m.s; e.v = +m.v || 0; e.at = +m.at || performance.now(); }
+  if (m.t === 'pos' && !e.done) { e.state = m.s; e.v = +m.v || 0; e.at = +m.at || performance.now(); e.n = (e.n || 0) + 1; }
   if (m.t === 'ping') return toOne(id, { t: 'pong', c: m.c, h: performance.now() });
   if (m.t === 'done' && !e.done) { e.hits = m.hits; finish(e); }
 }
 function hostGone(id) {
+  if (H.players.has(id)) LOG('lost ' + H.players.get(id).name + (H.race ? ' mid-race' : ''));
   H.players.delete(id);
   const e = racerOf(id);
   if (!H.race) toAll({ t: 'left', id });
@@ -336,6 +337,7 @@ function rejoin(conn, k) {
 function dropRacer(id) {
   const R = H.race;
   if (!R || !R.ents.delete(id)) return;
+  LOG('floatie removed ' + id);
   toAll({ t: 'left', id });
   if ([...R.ents.values()].some(e => !e.bot)) return checkOver();
   H.race = null;
@@ -445,6 +447,8 @@ function conclude(R, order) {
   for (const e of humans) plays[e.key] = (plays[e.key] || 0) + 1;
   store.set('plays', plays);
   H.race = null;
+  // What the host actually heard from each person, for when someone was not seen sliding.
+  LOG('over: ' + [...R.ents.values()].filter(e => !e.bot).map(e => `${e.name} ${e.id === 'host' ? 'host' : e.n || 0} at ${Math.round(e.state?.[0] || 0)}`).join(', '));
   const msg = { t: 'over', order: order.map(({ id, name, time, score, team }) => ({ id, name, time, score, team })) };
   if (R.format.startsWith('team')) {
     // A team cup adds up every race so far.
@@ -590,7 +594,7 @@ function clientGot(m) {
   if ((m.t === 'world' || m.t === 'mini') && race) for (const id of m.out) { const c = race.cars.get(id); if (c) c.gone = true; }
   if (m.t === 'mini' && race?.mini) { race.heard = performance.now(); race.mini.msg(m); }
   if (m.t === 'world' && race) race.wave = m.wave;
-  if (m.t === 'world' && race) { race.heard = performance.now(); if (m.wave === null) $('ends').textContent = m.ends ? `Race ends in ${m.ends}` : ''; }
+  if (m.t === 'world' && race) { race.heard = performance.now(); race.ends = m.ends ? `Race ends in ${m.ends}` : ''; if (m.wave === null && !race.track.river) $('ends').textContent = race.ends; }
   if (m.t === 'world' && race) for (const id in m.all) {
     const c = race.cars.get(id);
     if (c && id !== myId && !(HOST && c.bot)) { c.net = m.all[id]; c.moving = m.moving?.[id]; }
@@ -1012,7 +1016,8 @@ function raceTick(now, dt) {
     const s = progress(view);
     race.group.userData.update(s);
     $('ends').classList.add('lap');
-    $('ends').textContent = `Lap ${Math.max(1, Math.min(T.laps, Math.floor(s / T.lap) + 1))}/${T.laps}`;
+    const lap = `Lap ${Math.max(1, Math.min(T.laps, Math.floor(s / T.lap) + 1))}/${T.laps}` + (race.ends ? ' · ' + race.ends : '');
+    if ($('ends').textContent !== lap) $('ends').textContent = lap;
     // Drifting throws coloured spray: white, then yellow, then pink as the burst builds.
     if (me === view && me.drift > .2 && Math.random() < dt * 40) spray.burst(me.mesh.position, 4, me.drift > 1.5 ? 0xff5c8a : me.drift > .6 ? 0xffe95c : 0xffffff, 5);
   }

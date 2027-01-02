@@ -342,14 +342,17 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
 
   const ground = minY - 30;                 // the sea
 
+  // Nothing solid may reach the slide, or the room above it where floaties jump: R is the thing's reach sideways, lo and hi its height.
+  const inWay = (x, z, R, lo, hi) => pts.some(o => o.p.y > lo - 20 && o.p.y < hi + 5 && (o.p.x - x) ** 2 + (o.p.z - z) ** 2 < (R + HALF + 4) ** 2);
   // Toys and islands floating beside the course, never in the way of it.
   const spotsBy = [[], [], [], []];
   for (let i = 9, n = 0; i < N; i += 9) {
     const q = pts[i], side = rand() < .5 ? -1 : 1, off = 17 + rand() * 26;
     const p = q.p.clone().addScaledVector(q.right, side * off);
     p.y += rand() * 18 - 12;
-    if (pts.some(o => o.p.distanceToSquared(p) < 190)) continue;
-    spotsBy[n++ % 4].push({ p, r: 2.6 + rand() * 2.4, turn: rand() * 7 });
+    const r = 2.6 + rand() * 2.4, turn = rand() * 7;
+    if (inWay(p.x, p.z, 2.5 * r, p.y - 3 * r, p.y + 3.5 * r)) continue;
+    spotsBy[n++ % 4].push({ p, r, turn });
   }
   // Another place: its own things, on islands beside the course and dotted over the ground far below.
   const shapes = {
@@ -392,9 +395,10 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
       return (n > .58 ? patch : n < .4 ? shade(world.ground, .05) : top).clone().offsetHSL(0, 0, y * .0025);
     }), painted);
     floor.position.y = ground;
-    const below = spread(90, 40, 620).map((o, k) => ({ p: new THREE.Vector3(o.x, ground + swell(o.x, o.z), o.z), r: 7 + o.y * 12, turn: o.y * 40, k: k % 4 }));
+    const below = spread(90, 40, 620).map((o, k) => ({ p: new THREE.Vector3(o.x, ground + swell(o.x, o.z), o.z), r: 7 + o.y * 12, turn: o.y * 40, k: k % 4 }))
+      .filter(o => !inWay(o.p.x, o.p.z, 1.8 * o.r, ground, o.p.y + 3.5 * o.r));
     world.props.forEach((name, k) => prop(name, below.filter(o => o.k === k)));
-    const far = spread(40, 800, 1150);
+    const far = spread(40, 800, 1150).filter(o => !inWay(o.x, o.z, 13 * o.r, ground, ground + 7 * o.r));
     for (let v = 0; v < 3; v++) many(peakGeo(v * 13 + 1, shade(world.hills, -.07), world.hills, shade(world.hills, .2)), painted, far.filter((_, i) => i % 3 === v),
       (d, o) => { d.position.set(o.x, ground - 4, o.z); d.scale.set(o.r * 10, o.r * 7, o.r * 10); d.rotation.y = o.y * 7; });
   } else {
@@ -443,7 +447,7 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = ground;
 
-  const land = spread(60, 60, 600);
+  const land = spread(60, 60, 600).filter(o => !inWay(o.x, o.z, 2.2 * o.r, ground, ground + 3 * o.r));
   const at0 = (dy, sx, sy = sx, sz = sx, away = 0) => (d, o) => {
     d.position.set(o.x + Math.cos(o.y * 9) * away * o.r, ground + dy * o.r, o.z + Math.sin(o.y * 9) * away * o.r); d.scale.set(sx * o.r, sy * o.r, sz * o.r);
   };
@@ -452,7 +456,7 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   // palms and boulders on them
   for (const away of [.18, -.3]) blender('palm', land, at0(.4, .34, .34, .34, away));
   blender('rock', land, at0(.08, .2, .18, .2, .6));
-  const peaks = spread(40, 800, 1150), far = new THREE.Color(sky.sea).lerp(new THREE.Color(sky.top), .55);
+  const peaks = spread(40, 800, 1150).filter(o => !inWay(o.x, o.z, 13 * o.r, ground, ground + 8 * o.r)), far = new THREE.Color(sky.sea).lerp(new THREE.Color(sky.top), .55);
   for (let v = 0; v < 3; v++) many(peakGeo(v * 13 + 1, far.clone().offsetHSL(0, 0, -.08), far, far.clone().lerp(new THREE.Color(0xffffff), .7)), painted, peaks.filter((_, i) => i % 3 === v),
     (d, o) => { d.position.set(o.x, ground - 3, o.z); d.scale.set(o.r * 10, o.r * 8, o.r * 10); d.rotation.y = o.y * 7; });
 
@@ -462,8 +466,9 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
   const puffs = [];
   for (const o of spread(55, 90, 900)) for (let k = 0; k < 5; k++)
     if (k === 2) puffs.push({ x: o.x, y: ground + 45 + o.y * (pts[0].p.y - ground), z: o.z + rand() * 6, r: o.r * .8, turn: rand() * 7 });
+  const clear = puffs.filter(o => !inWay(o.x, o.z, 2.2 * o.r, o.y - o.r, o.y + 1.3 * o.r));
   many(RACERS.model('prop_cloud', 0xffffff).geometry, own(new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(sky.low).multiplyScalar(.45), transparent: true, opacity: .93 })),
-    puffs, (d, o) => { d.position.set(o.x, o.y, o.z); d.scale.set(o.r, o.r, o.r * .9); d.rotation.y = o.turn * .1; });
+    clear, (d, o) => { d.position.set(o.x, o.y, o.z); d.scale.set(o.r, o.r, o.r * .9); d.rotation.y = o.turn * .1; });
 
   // Splash pool, and gates at the start and finish.
   const end = at(length), pool = poolSpot(T).p;

@@ -166,7 +166,7 @@ function riverScene(T, time, pts, rand, hoop) {
   });
   // Hills on the horizon.
   const far = Array.from({ length: 30 }, (_, i) => ({ a: i / 30 * Math.PI * 2 + rand() * .2, d: 430 + rand() * 200, r: 8 + rand() * 16 }));
-  for (let v = 0; v < 3; v++) many(peakGeo(v * 13 + 1, shadeOf(C.grass, -.12), shadeOf(C.grass, -.02), shadeOf(C.sand, .12)), painted, far.filter((_, i) => i % 3 === v),
+  for (let v = 0; v < 3; v++) many(peakGeo(v * 13 + 1, shadeOf(C.grass, -.12), shadeOf(C.grass, -.02), shadeOf(C.sand, .12)), painted, far.filter((o, i) => i % 3 === v && clear(new THREE.Vector3(mid.x + Math.cos(o.a) * o.d, 0, mid.z + Math.sin(o.a) * o.d), o.r * 12 + H + 4)),
     (d, o) => { d.position.set(mid.x + Math.cos(o.a) * o.d, ground - 2, mid.z + Math.sin(o.a) * o.d); d.scale.set(o.r * 9, o.r * 5, o.r * 9); d.rotation.y = o.a; });
 
   // Start and finish: a chequered banner on two posts.
