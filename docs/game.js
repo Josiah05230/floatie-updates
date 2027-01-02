@@ -169,6 +169,11 @@ const sayHere = () => { if (!HOST && answered && !kicked && !document.hidden) se
 setInterval(sayHere, 3000);
 document.addEventListener('visibilitychange', sayHere);
 
+// Personal bests: kept in the record (so they follow a Google account) and shown to people you play with.
+const statRow = s => [['Fastest', s?.best ? clockTime(s.best) : '-'], ['Longest snipe', s?.far ? s.far + ' m' : '-'], ['Snipes', s?.snipes || 0]]
+  .map(([label, v]) => `<div><b>${v}</b><small>${label}</small></div>`).join('');
+const cleanStats = m => ({ best: Math.min(3600, Math.max(0, +m.best || 0)), far: Math.min(99999, Math.max(0, m.far | 0)), snipes: Math.max(0, m.snipes | 0) });
+
 // ---------- host ----------
 const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide') };
 const winsOf = k => store.get('wins', {})[k] || 0;
@@ -234,7 +239,7 @@ function hostGot(id, m) {
     const bought = key => Array.isArray(m.owned) && m.owned.includes(key);
     const ok = RACERS.byId[m.skin] && (RACERS.earned(RACERS.byId[m.skin], w, playsOf(k)) || bought('skin:' + m.skin));
     if (!H.players.has(id)) toOne(id, { t: 'chatlog', list: CHAT.history() });
-    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && (RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) || bought('ride:' + m.ride)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '' });
+    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && (RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) || bought('ride:' + m.ride)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '', stats: { wins: w, plays: playsOf(k), ...cleanStats(m) } });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
     rejoin(id, k);
     return sendLobby();
@@ -305,7 +310,7 @@ function dropRacer(id) {
   sendLobby();
 }
 function sendLobby() {
-  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, face, fc }) => ({ id, name, skin, ring, face, fc })) });
+  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats })) });
 }
 const HOLD_START = 5000;
 function startGun(R) {
@@ -866,6 +871,7 @@ function raceTick(now, dt) {
     if (!me.air) race.dive = false;
     const at = me.air ? me.air.p : T.surface(me.s, me.a);
     if (me.event) SOUND.play(me.event);
+    if (me.event === 'snipe') { const r = record(); store.set('record', { ...r, far: Math.max(r.far || 0, me.gained), snipes: (r.snipes || 0) + 1 }); }
     if (me.event === 'snipe') { pop('SNIPED! +' + me.gained + ' m', '#ffe95c'); spray.burst(at, 120, 'party', 14); race.shake = .5; }
     if (me.event === 'splash' && race.game === 'last') toHost({ t: 'out' });
     if (!race) return;
@@ -1041,6 +1047,9 @@ function showResults(order) {
   const bonus = place < 0 || race.paid ? 0 : [50, 35, 25][place] || 15;
   if (bonus) { race.paid = true; earnCoins(bonus); }
   const total = bonus + (race.coins?.size || 0);
+  const time = !race.mini && order[place]?.time, rec = record();
+  if (time && (!rec.best || time < rec.best)) store.set('record', { ...rec, best: Math.round(time * 10) / 10 });
+  setTimeout(() => { if (!kicked) hello(); }, 1500);   // so others see the new stats
   setTimeout(() => {
     const got = unlocked().filter(r => !before.includes(r));
     $('rnew').replaceChildren(...(total ? [coinText('+' + total), ' '] : []), got.length ? 'Unlocked: ' + got.map(r => r.name).join(', ') : '');
@@ -1151,6 +1160,13 @@ function drawTabs() {
 }
 $('outfit-btn').onclick = () => { drawSettings(); drawGrid(); drawLooks(); $('outfit').classList.add('on'); };
 $('outfit-close').onclick = () => $('outfit').classList.remove('on');
+// A friend's profile is what they showed the last time you were in a room together.
+function remember(o) {
+  if (!o.fc || !o.stats) return;
+  const seen = store.get('seen', {});
+  seen[o.fc] = { name: o.name, skin: o.skin === 'selfie' ? 'duck' : o.skin, ring: o.ring, ride: o.ride, stats: o.stats, fc: o.fc };
+  store.set('seen', Object.fromEntries(Object.entries(seen).slice(-40)));
+}
 function drawLobby() {
   if (SOCIAL && $('friends').classList.contains('on')) drawFriends();
   const p = $('players');
@@ -1160,7 +1176,7 @@ function drawLobby() {
     c.className = 'chip';
     c.innerHTML = `<img src="${thumb(o.skin, o.ring, o.face, o.ride)}" alt="">`;
     c.append(o.name);
-    if (o.id !== myId) c.onclick = () => showWho(o);
+    if (o.id !== myId) { remember(o); c.onclick = () => showWho(o); }
     p.append(c);
   }
   $('menu').classList.toggle('crowd', lobby.players.length > 1);
@@ -1176,6 +1192,9 @@ function drawLobby() {
 function showWho(o) {
   $('who-face').src = thumb(o.skin, o.ring, o.face, o.ride);
   $('who-name').textContent = o.name;
+  $('who-stats').innerHTML = statRow(o.stats);
+  $('who-stats').insertAdjacentHTML('afterbegin', `<div><b>${o.stats?.wins || 0}</b><small>Wins</small></div><div><b>${o.stats?.plays || 0}</b><small>Races</small></div>`);
+  $('who-stats').hidden = !o.stats;
   const { code, friends, live } = FRIENDS.state();
   const uid = Object.keys(friends).find(u => friends[u].code === o.fc);
   const canAsk = !!o.fc && o.fc !== (code || myFriendCode()) && !uid && (SOCIAL || !!(window.Android && Android.askLater));
@@ -1188,7 +1207,7 @@ function showWho(o) {
     FRIENDS.ask(o.fc, o.name).then(() => { $('who-msg').textContent = 'Request sent'; })
       .catch(() => { $('who-msg').textContent = 'No connection. It will send later.'; });
   };
-  $('who-kick').hidden = !HOST || o.id === 'host';
+  $('who-kick').hidden = !HOST || !o.id || o.id === 'host';
   $('who-kick').textContent = 'Remove from room';
   $('who-kick').onclick = () => {
     if ($('who-kick').textContent !== 'Sure?') { $('who-kick').textContent = 'Sure?'; return; }
@@ -1434,6 +1453,7 @@ function drawFriends() {
     label.append(name, Object.assign(document.createElement('small'), { textContent: note }));
     el.append(label, ...buttons);
     list.append(el);
+    return label;
   };
   const button = (text, go, cls = '') => Object.assign(document.createElement('button'), { textContent: text, className: cls, onclick: () => Promise.resolve(go()).catch(() => { $('f-msg').textContent = 'No connection. Try again.'; }) });
   for (const [uid, q] of Object.entries(requests)) if (!friends[uid]) row(q.name, 'wants to be friends', [button('Add', () => FRIENDS.accept(uid), 'go'), button('No', () => FRIENDS.ignore(uid))]);
@@ -1452,7 +1472,12 @@ function drawFriends() {
     if (elsewhere && !here) buttons.push(button('Join', () => join(l.room), 'go'));
     if (l.mutual && !here && FRIENDS.room()) buttons.push(ask);
     if (!(elsewhere && !here)) buttons.push(remove);
-    row(f.name, here ? 'In your room' : elsewhere ? 'Playing now' : l.mutual ? 'Not in your room' : 'Waiting for them to add you', buttons, l.playing);
+    const label = row(f.name, here ? 'In your room' : elsewhere ? 'Playing now' : l.mutual ? 'Not in your room' : 'Waiting for them to add you', buttons, l.playing);
+    label.onclick = () => {
+      const o = lobby.players.find(p => p.fc === f.code) || store.get('seen', {})[f.code] || { name: f.name, skin: 'duck', fc: f.code };
+      showWho(o);
+      if (!o.stats) $('who-msg').textContent = 'Play a round together to see their stats.';
+    };
   }
   list.hidden = !list.children.length;
   const playing = Object.values(live).filter(l => l.playing && l.room !== ROOM).length;
@@ -1492,6 +1517,7 @@ $('friends-btn').onclick = () => {
   $('me-coins').textContent = purse();
   $('me-wins').textContent = Math.max(myWins, mine.wins || 0);
   $('me-plays').textContent = Math.max(myPlays, mine.plays || 0);
+  $('me-stats').innerHTML = statRow(mine);
   for (const id of ['f-mine', 'f-row']) $(id).hidden = !SOCIAL;
   $('friends').classList.add('on');
   $('f-msg').textContent = SOCIAL ? '' : 'Friends are in the app or web game, not on a hotspot page.';

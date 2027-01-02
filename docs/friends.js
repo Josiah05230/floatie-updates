@@ -146,7 +146,9 @@ const FRIENDS = (() => {
     }
     const mine = store.get('record', {});
     const record = { owned: [...new Set([...(mine.owned || []), ...(saved?.record?.owned || [])])] };
-    for (const k of ['wins', 'plays', 'got', 'spent']) record[k] = Math.max(mine[k] || 0, saved?.record?.[k] || 0);
+    for (const k of ['wins', 'plays', 'got', 'spent', 'far', 'snipes']) record[k] = Math.max(mine[k] || 0, saved?.record?.[k] || 0);
+    record.best = Math.min(mine.best || Infinity, saved?.record?.best || Infinity);
+    if (record.best === Infinity) delete record.best;
     store.set('record', record);
     const next = { record, code: account.code, name: myName(), skin: store.get('skin', 'duck'), ...Object.fromEntries(LOOKS.map(k => [k, store.get(k, null)])) };
     await db('PUT', 'saves/' + account.uid, next);

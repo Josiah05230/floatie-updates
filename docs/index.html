@@ -200,9 +200,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 #face{width:72px;height:72px;object-fit:contain}
 .stats{display:flex;gap:16px}
 .stats b{font-size:22px}
+.bests{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 6px;text-align:center}
+.bests[hidden]{display:none}
+.bests b{display:block;font-size:20px}
+.bests small{opacity:.7}
 #invited{background:rgba(11,11,13,.94);z-index:8;justify-content:center}
 #f-list .friend button{padding-left:12px;padding-right:12px}
-#who{background:rgba(11,11,13,.9);z-index:7;justify-content:center}
+#who{background:rgba(11,11,13,.98);z-index:7;justify-content:center}
 #who img{width:120px;height:120px;object-fit:contain}
 #who button{width:100%;max-width:300px}
 #who button[hidden]{display:none}
@@ -356,6 +360,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <h1>Profile</h1>
   <div class="panel" id="me"><img id="face" alt=""><div><div id="me-name"></div>
     <div class="stats"><div data-icon="trophy" aria-label="Wins"> <b id="me-wins">0</b></div><div data-icon="road" aria-label="Races"> <b id="me-plays">0</b></div><div class="coins" aria-label="Coins"><b id="me-coins">0</b></div></div></div></div>
+  <div class="panel bests" id="me-stats"></div>
   <div class="panel" style="text-align:center" id="f-mine"><div class="small">Friend code</div><div id="f-code">......</div></div>
   <div class="row" id="f-row"><input id="f-add" placeholder="Friend's code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" class="codein"><button id="f-go" data-icon="plus" aria-label="Add friend"></button></div>
   <div class="small" id="f-msg"></div>
@@ -373,6 +378,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <div class="screen" id="who">
   <img id="who-face" alt="">
   <h1 id="who-name"></h1>
+  <div class="panel bests" id="who-stats" style="width:100%;max-width:300px" hidden></div>
   <div class="small" id="who-msg"></div>
   <button class="go" id="who-add">Add friend</button>
   <button id="who-kick">Remove from room</button>
