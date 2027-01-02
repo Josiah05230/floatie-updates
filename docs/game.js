@@ -363,7 +363,7 @@ function hostStart() {
   if (!isCup) H.cup = null;
   else H.cup ||= { round: 0, points: {}, names: {}, bots: null, side: {}, sum: [0, 0] };
   // How many the bots fill it up to. Paddle Splash goes by its own setting. A cup keeps the same bots to the end.
-  const field = H.game === 'paddle' ? PADDLES[paddleMode] || 0 : H.bots ? cfg.field : H.game === 'wake' ? 2 : 0;
+  const field = H.game === 'paddle' ? PADDLES[paddleMode] || 0 : H.bots ? cfg.field : ['wake', 'bombs', 'tiles', 'hop'].includes(H.game) ? 2 : 0;
   for (const b of H.cup?.bots || []) if (ents.size < field) ents.set(b.id, { ...b });
   if (ents.size < field) {
     const [low, spread] = SKILL[cfg.skill], used = new Set([...ents.values()].map(e => e.bot && e.skin));

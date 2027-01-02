@@ -8,6 +8,9 @@ const GAMES = {
   pool: { name: 'Bumper Pool', art: '<circle cx="7.5" cy="14" r="4.5"/><circle cx="17" cy="10" r="4.5"/><path d="M11.5 11.5l1 .8M3 5l3 2M21 19l-3-2"/>' },
   paddle: { name: 'Paddle Splash', art: '<path d="M4 20h10M10 4h10"/><circle cx="12" cy="12" r="2.5"/>' },
   wake: { name: 'Wake Riders', art: '<path d="M3 20c0-8 10-2 10-9"/><circle cx="15" cy="7" r="3"/>' },
+  bombs: { name: 'Splash Bombs', art: '<circle cx="11" cy="14" r="7"/><path d="M15 8l3-3M19 2v2M22 5h-2"/>' },
+  tiles: { name: 'Sinking Tiles', art: '<path d="M3 5h7v7H3zM14 5h7v7h-7zM3 15h7v5H3zM14 18l3 3 4-4"/>' },
+  hop: { name: 'Lily Hop', art: '<path d="M5 19c2-14 12-14 14 0M15 16l4 3 2-5"/>' },
   beat: { name: 'Splash Beat', art: '<path d="M3 19h18M5 19c0-9 7-12 10-6M13 13h4v-4M19 3v8M19 3l3 2"/>' },
 };
 const MINI = {};                       // games with their own scene: { start, tick, msg, host, hostTick }
@@ -105,7 +108,7 @@ function standing(R, force) {
   } else {
     const done = R.order.map(id => R.ents.get(id)).filter(Boolean);
     alive.sort((a, b) => (b.state?.[0] || 0) - (a.state?.[0] || 0));
-    order = [...done, ...(R.game === 'last' ? alive : alive.sort((a, b) => !!a.bot - !!b.bot)), ...R.fallen.map(id => R.ents.get(id)).filter(Boolean).reverse()];
+    order = [...done, ...(R.game === 'last' || R.game === 'hop' ? alive : alive.sort((a, b) => !!a.bot - !!b.bot)), ...R.fallen.map(id => R.ents.get(id)).filter(Boolean).reverse()];
   }
   conclude(R, order);
 }
