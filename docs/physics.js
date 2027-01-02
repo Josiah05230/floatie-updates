@@ -31,8 +31,10 @@ function airStep(T, air, input, dt) {
   v.x *= drag; v.z *= drag;
   air.p.addScaledVector(v, dt);
   air.t += dt;
-  if (air.t > .25 && v.y < 0) {
-    const hit = T.landing(air.p) || inPool(T, air.p);
+  // Just after take-off, only slide you are actually sinking into counts: a dive, or the slide levelling out under you.
+  const early = air.t <= .25;
+  if (air.t > .05 && (early || v.y < 0)) {
+    const hit = T.landing(air.p, early && v) || (!early && inPool(T, air.p));
     if (hit) return hit;
   }
   return air.p.y < T.minY - 12 ? 'splash' : 'fly';    // a miss only once you're under the whole world
@@ -45,13 +47,10 @@ function poolSpot(T) {
   return { p, h: Math.atan2(end.fwd.x, end.fwd.z), end };
 }
 
-// Dropping straight into the pool counts too, and so does flying clean over it: you crossed the finish.
+// Dropping into the pool counts too, but only into the water you can see (scenery.js: 28 across).
 function inPool(T, at) {
-  const { p, h, end } = poolSpot(T);
-  if (at.y > p.y - 1.4) return null;
-  const dx = at.x - end.p.x, dz = at.z - end.p.z;
-  const past = dx * Math.sin(h) + dz * Math.cos(h), side = dx * Math.cos(h) - dz * Math.sin(h);
-  return Math.hypot(at.x - p.x, at.z - p.z) < 30 || (past > 27 && past < 140 && Math.abs(side) < 60) ? { s: T.length, a: 0, pool: true } : null;
+  const { p } = poolSpot(T);
+  return at.y <= p.y - 1.4 && Math.hypot(at.x - p.x, at.z - p.z) < 28 ? { s: T.length, a: 0, pool: true } : null;
 }
 
 // Where you would come down if you carried on like this.

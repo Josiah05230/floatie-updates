@@ -156,16 +156,18 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
     (grid.get(k) || grid.set(k, []).get(k)).push(i);
   });
   const rel = new THREE.Vector3();
-  function landing(v) {
+  function landing(v, sinking) {
     let best = null;
     const cx = Math.floor(v.x / CELL), cz = Math.floor(v.z / CELL);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const n of grid.get((cx + i) + ',' + (cz + j)) || []) {
       const q = pts[n];
-      if (q.tube) continue;
       rel.subVectors(v, q.p);
       const along = rel.dot(q.fwd), side = rel.dot(q.right), height = rel.dot(q.up);
       if (Math.abs(along) > STEP * .6 || Math.abs(side) > Math.sin(RIM) * HALF + .5) continue;
+      // Coming down on top of a tube puts you inside it, not through it.
+      if (q.tube && height <= HALF * 2 + .5 && height > HALF * 2 - 3 && (!best || q.p.y > best.y)) best = { s: n * STEP + along, a: 0, y: q.p.y };
       const a = Math.asin(Math.max(-1, Math.min(1, side / HALF))), floor = HALF * (1 - Math.cos(a));
+      if (sinking && (height > floor || sinking.dot(q.up) >= 0 || (Math.abs(side) > 3 && side * sinking.dot(q.right) > 0))) continue;
       if (height <= floor + .5 && height > floor - 3 && (!best || q.p.y > best.y)) best = { s: n * STEP + along, a, y: q.p.y };
     }
     return best;
