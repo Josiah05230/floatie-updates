@@ -215,6 +215,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 .game:disabled.sel{opacity:1}
 #levels{margin-top:8px}
 #levels[hidden]{display:none}
+#format{margin-top:8px}
+#format[hidden]{display:none}
+#format button{min-height:36px;padding:4px}
 #duck{position:fixed;left:18px;bottom:calc(28px + env(safe-area-inset-bottom));display:none;width:var(--hop,96px);height:var(--hop,96px);border-radius:50%;border:3px solid #fff;font-size:22px;color:#fff;text-shadow:0 2px 3px #000;background:rgba(255,61,154,.85)}
 #jump.left~#duck{left:auto;right:18px}
 #menu,#settings,#friends{padding-left:28px;padding-right:28px}
@@ -267,7 +270,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <h1>Floatie Frenzy</h1>
   <div class="seg" id="mode" hidden><button data-mode="host" class="sel">Host a game</button><button data-mode="join">Join a game</button></div>
   <div class="panel" id="name-panel"><input id="name" maxlength="12" placeholder="Your name"></div>
-  <div class="panel"><div id="games"></div><div class="seg" id="levels" hidden></div></div>
+  <div class="panel"><div id="games"></div><div class="seg" id="levels" hidden></div><div class="seg" id="format"><button data-f="race">Race</button><button data-f="cup">Cup</button><button data-f="teams">Teams</button></div></div>
   <div class="panel" id="lobby"><div id="players"></div></div>
   <div id="msg">Connecting...</div>
   <div class="row"><button id="outfit-btn" data-icon="palette" aria-label="Outfit"></button><button id="friends-btn" data-icon="account" aria-label="Profile"></button><button id="gear" data-icon="cog" aria-label="Settings"></button></div>

@@ -30,6 +30,14 @@ function drawArcade() {
     }
   }
   const now = HOST ? H.game : lobby.game || 'slide', level = HOST ? beatLevel : lobby.level;
+  const format = HOST ? H.format : lobby.format || 'race', round = HOST ? H.cup?.round || 0 : lobby.round || 0;
+  $('format').hidden = now !== 'slide';
+  for (const el of $('format').children) {
+    el.classList.toggle('sel', el.dataset.f === format);
+    el.disabled = !HOST;
+    el.textContent = el.dataset.f === 'cup' && round ? `Cup ${round + 1}/${CUP_RACES}` : el.dataset.f[0].toUpperCase() + el.dataset.f.slice(1);
+    el.onclick = () => { H.format = el.dataset.f; H.cup = null; store.set('format', H.format); sendLobby(); drawArcade(); };
+  }
   for (const el of games.children) { el.classList.toggle('sel', el.dataset.game === now); el.disabled = !HOST; }
   levels.hidden = now !== 'beat';
   for (const el of levels.children) { el.classList.toggle('sel', el.textContent === level); el.disabled = !HOST; }

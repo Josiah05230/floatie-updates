@@ -112,7 +112,7 @@ function step(T, car, input, dt, others, skill = 1) {
       car.va += away * 20 * dt;
       push += (ds > 0 ? -1 : 1) * 18;
       if (!car.stun) { car.va += away * 1.4; car.stun = .3; car.event = 'bump'; }
-      if (level && beaten) {
+      if (level && beaten && !(car.team != null && o.team === car.team)) {
         const grip = (car.perk === 'anchor' ? .6 : 1) * (o.perk === 'bruiser' ? 1.3 : 1);
         car.va = away * (level > 1 ? 5.5 : 3.2) * grip;
         car.v *= level > 1 ? .78 : .9;

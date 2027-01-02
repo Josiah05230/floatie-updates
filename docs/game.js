@@ -199,7 +199,8 @@ const statRow = s => [['Fastest', s?.best ? clockTime(s.best) : '-'], ['Longest 
 const cleanStats = m => ({ best: Math.min(3600, Math.max(0, +m.best || 0)), far: Math.min(99999, Math.max(0, m.far | 0)), snipes: Math.max(0, m.snipes | 0) });
 
 // ---------- host ----------
-const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide') };
+const H = { players: new Map(), bots: store.get('bots', true), race: null, out: new Set(), game: store.get('game', 'slide'), format: store.get('format', 'race'), cup: null };
+const POINTS = [10, 7, 5, 4, 3, 2, 1], CUP_RACES = 3, TEAM_RING = [0xff3b30, 0x0a84ff], TEAM_NAME = ['Red', 'Blue'];
 const winsOf = k => store.get('wins', {})[k] || 0;
 const playsOf = k => store.get('plays', {})[k] || 0;
 // A phone forgets its key when the hotspot's address changes, so the same name gets its wins back.
@@ -313,7 +314,7 @@ function take(k) {
 }
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
-const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, ride, face, lane, perk, bot }) => ({ id, name, skin, ring, ride, face, lane, perk, skill: bot?.skill }));
+const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, ride, face, lane, perk, team, bot }) => ({ id, name, skin, ring, ride, face, lane, perk, team, skill: bot?.skill }));
 const raceMsg = R => ({ t: 'race', taken: R.taken && [...R.taken], game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, bump: R.bump, ents: entsMsg(R.ents) });
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
@@ -334,7 +335,7 @@ function dropRacer(id) {
   sendLobby();
 }
 function sendLobby() {
-  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats })) });
+  toAll({ t: 'lobby', v: VERSION, game: H.game, level: beatLevel, format: H.format, round: H.cup?.round || 0, bots: H.bots, racing: !!H.race, players: [...H.players.values()].map(({ id, name, skin, ring, ride, face, fc, stats }) => ({ id, name, skin, ring, ride, face, fc, stats })) });
 }
 const HOLD_START = 5000;
 function startGun(R) {
@@ -349,7 +350,12 @@ function hostStart() {
   if (H.race || !H.players.size) return;
   const ents = new Map();
   for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk });
-  if (H.bots) {
+  const format = GAMES[H.game] && H.game !== 'slide' ? 'race' : H.format;
+  if (format !== 'cup') H.cup = null;
+  else H.cup ||= { round: 0, points: {}, names: {}, bots: null };
+  // A cup keeps the same bots to the end.
+  if (H.bots && H.cup?.bots) for (const b of H.cup.bots) { if (ents.size < cfg.field) ents.set(b.id, { ...b }); }
+  else if (H.bots) {
     const [low, spread] = SKILL[cfg.skill];
     const names = RACERS.list.filter(r => !r.secret && r.id !== 'selfie').sort(() => Math.random() - .5);
     for (let i = 0; ents.size < cfg.field; i++) {
@@ -357,13 +363,19 @@ function hostStart() {
       ents.set('bot' + i, { id: 'bot' + i, name: d.name, skin: d.id, bot: { aim: 0, t: 0, skill: low + Math.random() * spread } });
     }
   }
+  if (H.cup) H.cup.bots = [...ents.values()].filter(e => e.bot).map(e => ({ ...e, bot: { ...e.bot } }));
+  // Teams: people are dealt out first, so each side gets its share.
+  if (format === 'teams') {
+    const people = [...ents.values()].filter(e => !e.bot).sort(() => Math.random() - .5);
+    [...people, ...[...ents.values()].filter(e => e.bot)].forEach((e, i) => { e.team = i % 2; });
+  }
   let lane = 0;
   const n = ents.size;
   for (const e of ents.values()) e.lane = n > 1 ? (lane++ / (n - 1) - .5) * 1.8 : 0;
   const kinds = Object.keys(TRACKS), kind = TRACKS[cfg.track] ? cfg.track : kinds[Math.random() * kinds.length | 0];
   const game = GAMES[H.game] ? H.game : 'slide';
   // Last Splash needs far more slide than anyone can outlast.
-  H.race = { game, level: beatLevel, kind, ents, order: [], fallen: [], start: ents.size, seed: Math.random() * 1e9 | 0, len: game === 'last' ? 1500 : LEN[cfg.len], items: cfg.items === 'On', bump: ['Low', 'Medium', 'High'].indexOf(cfg.bump), t0: performance.now() + 3500, last: 0, deadline: 0 };
+  H.race = { format, game, level: beatLevel, kind, ents, order: [], fallen: [], start: ents.size, seed: Math.random() * 1e9 | 0, len: game === 'last' ? 1500 : LEN[cfg.len], items: cfg.items === 'On', bump: ['Low', 'Medium', 'High'].indexOf(cfg.bump), t0: performance.now() + 3500, last: 0, deadline: 0 };
   MINI[game]?.host(H.race);
   // Nobody's countdown starts until every phone has built the slide (a slow or laggy one gets a few seconds).
   const R = H.race;
@@ -412,7 +424,22 @@ function conclude(R, order) {
   for (const e of humans) plays[e.key] = (plays[e.key] || 0) + 1;
   store.set('plays', plays);
   H.race = null;
-  toAll({ t: 'over', order: order.map(({ id, name, time, score }) => ({ id, name, time, score })) });
+  const msg = { t: 'over', order: order.map(({ id, name, time, score, team }) => ({ id, name, time, score, team })) };
+  if (R.format === 'teams') {
+    const sum = [0, 0];
+    order.forEach((e, i) => { sum[e.team] += POINTS[i] || 0; });
+    msg.teams = { sum, won: sum[0] === sum[1] ? order[0].team : sum[1] > sum[0] ? 1 : 0 };
+  }
+  if (R.format === 'cup' && H.cup) {
+    const cup = H.cup, who = e => e.bot ? e.id : e.key;
+    order.forEach((e, i) => { cup.points[who(e)] = (cup.points[who(e)] || 0) + (POINTS[i] || 0); cup.names[who(e)] = { id: e.id, name: e.name }; });
+    cup.round++;
+    // Level on points: whoever did better just now.
+    const now = order.map(who), place = k => now.includes(k) ? now.indexOf(k) : 99;
+    msg.cup = { round: cup.round, of: CUP_RACES, table: Object.keys(cup.points).sort((a, b) => cup.points[b] - cup.points[a] || place(a) - place(b)).map(k => ({ ...cup.names[k], pts: cup.points[k] })) };
+    if (cup.round >= CUP_RACES) H.cup = null;
+  }
+  toAll(msg);
   for (const p of H.players.values()) toOne(p.id, { t: 'you', id: p.id, wins: wins[p.key] || 0, plays: plays[p.key] || 0 });
   sendLobby();
 }
@@ -564,7 +591,7 @@ function clientGot(m) {
     c.foam.userData.left = 4;
     if (m.by === myId) { race.got = performance.now() - (race.gotAt || 0) < 600 ? [...race.got, c.name] : [c.name]; race.gotAt = performance.now(); pop(`You soaped ${race.got.join(', ')}!`, '#ff8fd0'); }
   }
-  if (m.t === 'over') showResults(m.order);
+  if (m.t === 'over') showResults(m.order, m);
   if (m.t === 'left' && race && m.id !== myId) {
     const c = race.cars.get(m.id);
     if (!c) return;
@@ -677,8 +704,8 @@ function leavePool() {
 
 // ---------- race ----------
 function newCar(e) {
-  const car = { perk: e.perk, id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: e.perk === 'boost' ? 1.6 : 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
-  car.body = RACERS.make(e.skin, e.ring, e.face, e.ride);
+  const car = { team: e.team, perk: e.perk, id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: e.perk === 'boost' ? 1.6 : 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
+  car.body = RACERS.make(e.skin, TEAM_RING[e.team] ?? e.ring, e.face, e.ride);
   car.body.scale.setScalar(1.3);                    // big, easy-to-read floaties
   car.shadow = FX_MESH.shadow();
   car.mesh.add(car.body, car.shadow);
@@ -707,7 +734,7 @@ function startRace(m) {
     race.cars.set(e.id, car);
     group.add(car.mesh);
   }
-  $('bar').innerHTML = m.ents.map(e => `<i data-id="${e.id}" style="background:#${(e.ring ?? RACERS.byId[e.skin].ring).toString(16).padStart(6, '0')};${e.id === myId ? 'width:22px;height:22px;left:-7px;z-index:2' : ''}"></i>`).join('');
+  $('bar').innerHTML = m.ents.map(e => `<i data-id="${e.id}" style="background:#${(TEAM_RING[e.team] ?? e.ring ?? RACERS.byId[e.skin].ring).toString(16).padStart(6, '0')};${e.id === myId ? 'width:22px;height:22px;left:-7px;z-index:2' : ''}"></i>`).join('');
   if (!m.items) track.items = [];
   for (const k of m.taken || []) gotTaken(k);
   const box = new THREE.BoxGeometry(1.15, 1.15, 1.15);
@@ -1053,7 +1080,7 @@ function show(id) {
   $('jump').style.display = id ? 'none' : 'block';
 }
 const clockTime = t => t ? `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}` : 'DNF';
-function showResults(order) {
+function showResults(order, { teams, cup } = {}) {
   if (!race) return;
   if (race.away) { endRace(); return drawLobby(); }
   race.over = race.done = true;
@@ -1062,25 +1089,33 @@ function showResults(order) {
   miniEnd();
   $('quit').textContent = 'Done';
   $('rlist').textContent = '';
-  const ROWS = 18, mine = order.findIndex(o => o.id === myId), top = order.length > ROWS ? ROWS - 1 : ROWS;
-  order.forEach((o, i) => {
+  const ROWS = 18;
+  // A cup lists the standings so far instead of this race.
+  const rows = cup ? cup.table : order, mine = rows.findIndex(o => o.id === myId), top = rows.length > ROWS ? ROWS - 1 : ROWS;
+  rows.forEach((o, i) => {
     // A big room shows the top places and yours.
-    if (order.length > ROWS && (mine >= top ? i >= top - 1 && i !== mine : i >= top)) return;
+    if (rows.length > ROWS && (mine >= top ? i >= top - 1 && i !== mine : i >= top)) return;
     const li = document.createElement('li');
     li.className = o.id === myId ? 'me' : '';
-    li.append(Object.assign(document.createElement('span'), { textContent: `${ordinal(i + 1)}  ${o.name}` }), Object.assign(document.createElement('span'), { textContent: o.score || clockTime(o.time) }));
+    li.append(Object.assign(document.createElement('span'), { textContent: `${ordinal(i + 1)}  ${o.name}` }), Object.assign(document.createElement('span'), { textContent: cup ? o.pts + ' pts' : o.score || clockTime(o.time) }));
+    if (teams) li.style.borderLeft = `5px solid #${TEAM_RING[o.team].toString(16).padStart(6, '0')}`;
     li.firstChild.style.whiteSpace = 'pre';
     $('rlist').append(li);
   });
-  if (order.length > ROWS) $('rlist').append(Object.assign(document.createElement('li'), { textContent: `+${order.length - top} more` }));
-  $('rlist').classList.toggle('two', order.length > 6);
-  $('rlist').style.gridTemplateRows = order.length > 12 ? `repeat(${Math.ceil(Math.min(ROWS, order.length) / 2)},auto)` : '';
-  $('rtitle').textContent = order[0]?.id === myId ? 'You win!' : 'Results';
+  if (rows.length > ROWS) $('rlist').append(Object.assign(document.createElement('li'), { textContent: `+${rows.length - top} more` }));
+  $('rlist').classList.toggle('two', rows.length > 6);
+  $('rlist').style.gridTemplateRows = rows.length > 12 ? `repeat(${Math.ceil(Math.min(ROWS, rows.length) / 2)},auto)` : '';
+  const last = cup && cup.round >= cup.of;
+  $('rtitle').textContent = teams ? `${TEAM_NAME[teams.won]} wins ${teams.sum[teams.won]} - ${teams.sum[1 - teams.won]}`
+    : cup ? last ? (cup.table[0].id === myId ? 'You win the cup!' : `${cup.table[0].name} wins the cup`) : `Cup: race ${cup.round} of ${cup.of}`
+    : order[0]?.id === myId ? 'You win!' : 'Results';
   show('results');
   // Wins arrive right after the results.
   const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays, record())), ...[...SLIDES, ...SKIES, ...WORLDS].filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];
   const before = unlocked(), place = order.findIndex(o => o.id === myId);
-  const bonus = place < 0 || race.paid ? 0 : [50, 35, 25][place] || 15;
+  const cupPlace = last ? cup.table.findIndex(o => o.id === myId) : -1;
+  const mySide = teams && order[place]?.team === teams.won;
+  const bonus = place < 0 || race.paid ? 0 : ([50, 35, 25][place] || 15) + ([100, 60, 40][cupPlace] || 0) + (mySide ? 20 : 0);
   if (bonus) { race.paid = true; earnCoins(bonus); }
   const total = bonus + (race.coins?.size || 0);
   const time = !race.mini && order[place]?.time, rec = record();
