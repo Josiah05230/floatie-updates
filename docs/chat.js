@@ -19,10 +19,12 @@ const CHAT = (() => {
 
   document.getElementById('lobby').after(panel);
   // Everyone's selfies you have played with stay on this phone.
+  // 'seen' once held these and friends' profiles both, so on some phones it is no longer a list.
+  const faces = () => store.get('faces', Object.values(store.get('seen', {})).filter(isFace));
   function remember(face) {
     if (!isFace(face) || face === store.get('face', null)) return;
-    const seen = store.get('seen', []);
-    if (seen[0] !== face) store.set('seen', [face, ...seen.filter(f => f !== face)].slice(0, 12));
+    const seen = faces();
+    if (seen[0] !== face) store.set('faces', [face, ...seen.filter(f => f !== face)].slice(0, 12));
   }
   function fill() {
     tray.textContent = '';
@@ -33,7 +35,7 @@ const CHAT = (() => {
     };
     for (const e of EMOJI.slice(5)) tray.append(el('button', { textContent: e, onclick: () => { say({ emoji: e }); drawer.hidden = true; } }));
     const mine = store.get('face', null);
-    for (const f of [mine, ...store.get('seen', [])]) if (isFace(f)) pic(f, { face: f }, true);
+    for (const f of [mine, ...faces()]) if (isFace(f)) pic(f, { face: f }, true);
     for (const r of RACERS.list) if (r.id !== 'selfie' && RACERS.earned(r, myWins, myPlays)) pic(thumb(r.id), { racer: r.id });
     paged(tray, 12);
   }

@@ -39,7 +39,7 @@ document.addEventListener('visibilitychange', () => LOG(document.hidden ? 'hidde
 
 // ---------- settings ----------
 const DEFAULTS = { turn: 100, air: 100, hop: 96, side: 'Right', dist: 100, height: 100, vol: 100, gfx: 'Sharp', cam: 'Calm', items: 'On', ring: null, field: 6, skill: 'Normal', len: 'Normal', track: 'Surprise' };
-const TURN = 1.5;   // what 100% turn speed means
+const TURN = .9, AIR = 1.2;   // what 100% turn speed means, on the slide and in the air
 const cfg = { ...DEFAULTS, vol: store.get('sound', 1) ? 100 : 0, ...store.get('cfg', {}) };
 if (!('air' in store.get('cfg', {}))) cfg.air = cfg.turn;     // keeps what they had before the two were split
 const SKILL = { Easy: [.7, .12], Normal: [.84, .14], Hard: [.98, .08] };      // slowest bot, spread
@@ -94,7 +94,8 @@ const thumb = (() => {
     s.remove(m);
     const url = r.domElement.toDataURL();
     // A face still loading is not kept; the menu is drawn again when it is ready.
-    if (face && !RACERS.face(face).ok) RACERS.face(face).ready.then(() => { drawGrid(); drawLobby(); });
+    // (A picture that will not load must not redraw for ever.)
+    if (face && !RACERS.face(face).ok) RACERS.face(face).ready.then(() => { if (RACERS.face(face).ok) { drawGrid(); drawLobby(); } });
     else made[id + ring + face + ride] = url;
     return url;
   })();
@@ -727,7 +728,7 @@ let drag = null, keys = 0;
 addEventListener('pointerdown', e => { SOUND.start(); if (race && !e.target.closest('button, .screen') && !drag) drag = { id: e.pointerId, x: e.clientX, last: e.clientX, a: null }; });
 addEventListener('pointermove', e => {
   if (!drag || !race || e.pointerId !== drag.id) return;
-  const width = Math.min(innerWidth, 500), k = TURN * (race.cars.get(myId)?.air ? cfg.air : cfg.turn) / 100, reach = width * .15 / k;
+  const width = Math.min(innerWidth, 500), k = (race.cars.get(myId)?.air ? AIR * cfg.air : TURN * cfg.turn) / 100, reach = width * .15 / k;
   // On the slide, dragging 40% of the screen at 100% takes you from one wall to the other.
   if (drag.a !== null) drag.a = clamp(drag.a + (e.clientX - drag.last) * 2.5 / (width * .4) * k, RIM + .4);
   drag.last = e.clientX;
@@ -855,7 +856,7 @@ function raceTick(now, dt) {
   const beat = Math.max(0, Math.ceil(Math.min(3, left)));
   if (left <= 3.5 && beat !== race.beat) { race.beat = beat; SOUND.play(beat ? 'count' : 'go'); }
   $('big').textContent = left > 3.5 ? '...' : left > 0 ? beat : left > -.8 ? 'GO!' : now < race.splashUntil ? 'Splash!' : '';
-  const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive, turn: TURN * cfg.air / 100 };
+  const input = { steer: keys || dragSteer(me), jump: race.jump, dive: race.dive, turn: AIR * cfg.air / 100 };
   if (me && me.gone && !race.out) { race.out = true; pop('Out!', '#ff8a8a'); SOUND.play('splash'); }
   if (me && left <= 0 && !race.done && !race.out) {
     const was = me.s;
@@ -1168,9 +1169,9 @@ $('outfit-close').onclick = () => $('outfit').classList.remove('on');
 // A friend's profile is what they showed the last time you were in a room together.
 function remember(o) {
   if (!o.fc || !o.stats) return;
-  const seen = store.get('seen', {});
+  const seen = store.get('profiles', {});
   seen[o.fc] = { name: o.name, skin: o.skin === 'selfie' ? 'duck' : o.skin, ring: o.ring, ride: o.ride, stats: o.stats, fc: o.fc };
-  store.set('seen', Object.fromEntries(Object.entries(seen).slice(-40)));
+  store.set('profiles', Object.fromEntries(Object.entries(seen).slice(-40)));
 }
 function drawLobby() {
   if (SOCIAL && $('friends').classList.contains('on')) drawFriends();
@@ -1481,7 +1482,7 @@ function drawFriends() {
     if (!(elsewhere && !here)) buttons.push(remove);
     const label = row(f.name, here ? 'In your room' : elsewhere ? 'Playing now' : l.mutual ? 'Not in your room' : 'Waiting for them to add you', buttons, l.playing);
     label.onclick = () => {
-      const o = lobby.players.find(p => p.fc === f.code) || (l.profile && { ...l.profile, fc: f.code }) || store.get('seen', {})[f.code] || { name: f.name, skin: 'duck', fc: f.code };
+      const o = lobby.players.find(p => p.fc === f.code) || (l.profile && { ...l.profile, fc: f.code }) || store.get('profiles', {})[f.code] || { name: f.name, skin: 'duck', fc: f.code };
       showWho(o);
       if (!o.stats) $('who-msg').textContent = 'Their stats show once they have added you and opened the game.';
     };
