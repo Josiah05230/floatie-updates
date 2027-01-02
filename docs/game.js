@@ -298,7 +298,10 @@ function hostGot(id, m) {
   if (m.t === 'done' && !e.done) { e.hits = m.hits; finish(e); }
 }
 function hostGone(id) {
-  if (H.players.has(id)) LOG('lost ' + H.players.get(id).name + (H.race ? ' mid-race' : ''));
+  const was = H.players.get(id);
+  if (was) LOG('lost ' + was.name + (H.race ? ' mid-race' : ''));
+  // Someone redialling just as the race starts still gets a floatie.
+  if (was && !H.race) (H.recent ||= new Map()).set(was.key, { ...was, at: Date.now() });
   H.players.delete(id);
   const e = racerOf(id);
   if (!H.race) toAll({ t: 'left', id });
@@ -360,6 +363,14 @@ function hostStart() {
   if (H.race || !H.players.size) return;
   const ents = new Map();
   for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, head: p.head, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk });
+  for (const p of H.recent?.values() || []) {
+    if (Date.now() - p.at > 10000 || [...ents.values()].some(e => e.key === p.key)) continue;
+    const e = { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, head: p.head, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk };
+    e.away = setTimeout(() => dropRacer(e.id), HOLD);
+    ents.set(e.id, e);
+    LOG(p.name + ' away at the start, floatie held');
+  }
+  H.recent?.clear();
   const format = H.format;                     // cups and teams work in every game, and a cup can mix them
   const isCup = format.endsWith('cup'), isTeams = format.startsWith('team');
   if (!isCup) H.cup = null;
