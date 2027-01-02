@@ -33,6 +33,9 @@ button.on{border-color:#4CC38A}
 #capsule{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:72px;font-size:18px}
 #capsule svg{width:34px;height:34px}
 #capsule:disabled{opacity:.5}
+#styles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;align-items:start}
+#styles .tile{width:100%}
+#styles .buy{width:100%;min-height:36px;margin-top:6px;padding:4px}
 #perks{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .tile.perk{justify-content:center;gap:4px}
 .tile.perk svg{width:28px;height:28px}
@@ -302,7 +305,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="panel" data-tab="Ride"><div class="looks" id="rides"></div></div>
   <div class="panel" data-tab="Ride"><div id="rings"></div></div>
   <div class="panel" data-tab="Place"><div class="looks" id="worlds"></div></div>
-  <div class="panel" data-tab="Shop"><button id="capsule"></button><div id="perks"></div></div>
+  <div class="panel" data-tab="Shop"><button id="capsule"></button><div id="perks"></div><div id="styles"></div></div>
   <div class="small" id="o-msg"></div>
   <button class="go" id="outfit-close" data-icon="check-circle" aria-label="Done"></button>
 </div>
@@ -454,6 +457,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <script src="racers.js"></script>
 <script src="themes.js"></script>
 <script src="worlds.js"></script>
+<script src="boxes.js"></script>
 <script src="scenery.js"></script>
 <script src="track.js"></script>
 <script src="physics.js"></script>

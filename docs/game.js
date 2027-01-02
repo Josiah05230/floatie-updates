@@ -737,7 +737,7 @@ const partyFaces = ents => {
 function startRace(m) {
   endRace();
   dropDemo();
-  const world = myWorld(m.seed), sky = placeSky(world), track = makeTrack(m.seed, m.len, m.kind), bump = track.bump = m.bump || 0, group = track.mesh(clock, placeSlide(world), sky, world, partyFaces(m.ents));
+  const world = myWorld(m.seed), sky = placeSky(world), track = makeTrack(m.seed, m.len, m.kind), bump = track.bump = m.bump || 0, group = track.mesh(clock, placeSlide(world), sky, world, partyFaces(m.ents), styleOf('hoop'));
   skyDome.set(sky);
   scene.add(group);
   race = { wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0, coins: new Set() };
@@ -750,11 +750,9 @@ function startRace(m) {
   $('bar').innerHTML = m.ents.map(e => `<i data-id="${e.id}" style="background:#${(TEAM_RING[e.team] ?? e.ring ?? RACERS.byId[e.skin].ring).toString(16).padStart(6, '0')};${e.id === myId ? 'width:22px;height:22px;left:-7px;z-index:2' : ''}"></i>`).join('');
   if (!m.items) track.items = [];
   for (const k of m.taken || []) gotTaken(k);
-  const box = new THREE.BoxGeometry(1.15, 1.15, 1.15);
   race.boxes = track.items.map(b => {
-    const mesh = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0xc45cff, transparent: true, opacity: .75 }));
-    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0xffffff })));
-    mesh.position.copy(track.surface(b.s, b.a, .9));
+    const mesh = boxMesh(styleOf('box'), b.gold);
+    mesh.position.copy(track.surface(b.s, b.a, 1));
     group.add(mesh);
     return mesh;
   });
@@ -950,8 +948,11 @@ function raceTick(now, dt) {
     if (me.event === 'swept') { pop('SWEPT OFF!', '#ff8a8a'); spray.burst(at, 40, 0xe8fbff, 10); race.shake = .5; }
     if (me.event === 'item') {
       const got = useItem(me, ![...race.cars.values()].some(c => c !== me && progress(c) > progress(me)));
-      pop(...ITEMS[got]);
-      spray.burst(at, 40, 'party', 8);
+      // The golden box also drops coins and always fires the rocket too.
+      const gold = T.items[+String(me.took).slice(1)]?.gold;
+      if (gold) { earnCoins(15); me.boost = Math.max(me.boost, 3.5); SOUND.play('coin'); }
+      pop(...gold ? ['GOLDEN BOX! +15', '#ffd23f'] : ITEMS[got]);
+      spray.burst(at, gold ? 120 : 40, 'party', gold ? 14 : 8);
       if (got === 'soap') toHost({ t: 'soap', s: progress(me) });
     }
     if (me.s >= T.length) {
@@ -996,7 +997,7 @@ function raceTick(now, dt) {
   $('nosignal').style.display = $('nowhy').style.display = lost ? 'block' : 'none';
   if (lost) $('nowhy').textContent = race.offline ? 'Reconnecting' : 'Waiting for host';
   if (race.offline && now - race.offline > 45000) { endRace(); return show('menu'); }
-  race.boxes.forEach((b, i) => { b.visible = !T.taken.has('i' + i); b.rotation.set(.5, now / 600 + i, .3); });
+  race.boxes.forEach((b, i) => { b.visible = !T.taken.has('i' + i); b.rotation.y = now / 700 + i; b.scale.setScalar(1 + Math.sin(now / 250 + i) * .06); });
   if (me) {
     if (race.bubble.parent !== me.mesh) me.mesh.add(race.bubble);
     race.bubble.visible = me.shield > 0;
@@ -1173,6 +1174,29 @@ function reveal(r, title, big, after) {
     done();
   };
 }
+const STYLES = { box: BOX_STYLES, hoop: HOOP_STYLES };
+const styleOf = kind => (STYLES[kind].find(x => x.id === store.get(kind, null)) || STYLES[kind][0]).id;
+// One button a kind: tap to see the next look, and again to buy it if it is not yours yet.
+let peek = {};
+function drawStyles() {
+  $('styles').textContent = '';
+  for (const [kind, list] of Object.entries(STYLES)) {
+    const at = list.findIndex(x => x.id === styleOf(kind)), x = list[peek[kind] ?? at], locked = x.cost && !owns(kind + ':' + x.id);
+    const b = document.createElement('button');
+    b.className = 'tile perk' + (locked ? ' lock' : ' sel');
+    b.innerHTML = iconSvg(kind === 'box' ? 'gift' : 'tire') + `<span>${x.name}</span>`;
+    if (locked) b.append(coinText(x.cost));
+    b.onclick = () => { peek[kind] = ((peek[kind] ?? at) + 1) % list.length; const n = list[peek[kind]]; if (!n.cost || owns(kind + ':' + n.id)) store.set(kind, n.id); say(); drawStyles(); };
+    const wrap = document.createElement('div');
+    wrap.append(b);
+    if (locked) wrap.append(Object.assign(document.createElement('button'), { className: 'buy', textContent: 'Buy', disabled: purse() < x.cost, onclick: () => {
+      const r = record();
+      store.set('record', { ...r, spent: (r.spent || 0) + x.cost, owned: [...(r.owned || []), kind + ':' + x.id] });
+      store.set(kind, x.id); say(coinText(purse())); drawShop();
+    } }));
+    $('styles').append(wrap);
+  }
+}
 // A capsule is luck: usually someone new, sometimes a double that pays some coins back.
 function capsule() {
   if (purse() < CAPSULE || !$('party').hidden) return;
@@ -1188,6 +1212,7 @@ function drawShop() {
   $('capsule').replaceChildren(Object.assign(document.createElement('span'), { innerHTML: iconSvg('gift') }), `Capsule ${got}/${all}`, coinText(CAPSULE));
   $('capsule').disabled = purse() < CAPSULE;
   $('capsule').onclick = capsule;
+  drawStyles();
   $('perks').textContent = '';
   const on = store.get('perk', null);
   for (const p of PERKS) {

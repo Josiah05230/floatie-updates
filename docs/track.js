@@ -123,6 +123,8 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
     items.push({ s, a: (rand() - .5) * 1.3 });
   }
 
+  if (items.length) items[items.length * 3 / 5 | 0].gold = true;      // one golden box a race
+
   function at(s) {
     const x = Math.max(0, Math.min(N - .001, s / STEP)), i = x | 0, f = x - i, A = pts[i], B = pts[i + 1];
     return {
@@ -173,6 +175,6 @@ function makeTrack(seed, samples = SAMPLES, kind = 'Classic') {
     return best;
   }
 
-  const mesh = (time, theme, sky, world, faces) => buildScene({ faces, N, pts, length, coins, kick, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky, world);
+  const mesh = (time, theme, sky, world, faces, hoop) => buildScene({ faces, hoop, N, pts, length, coins, kick, ramps, boosts, buoys, at, surface, rand, minY }, time, theme, sky, world);
   return { length, minY, taken: new Set(), pieces: plan.names, boosts, buoys, items, ramps, coins, kick, at, surface, landing, mesh };
 }
