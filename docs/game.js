@@ -349,9 +349,12 @@ function finish(e) {
   e.done = true;
   e.time = (performance.now() - R.t0) / 1000;
   R.order.push(e.id);
-  // Once the first person is in, nobody can be held here longer than this.
   if (R.game !== 'slide') return standing(R);
-  if (!e.bot && !R.deadline) R.deadline = performance.now() + 90000;
+  // 45 s after the first person is in; 15 s once only one person is still sliding.
+  if (!e.bot) {
+    const now = performance.now(), left = [...R.ents.values()].filter(x => !x.bot && !x.done).length;
+    R.deadline = Math.min(R.deadline || now + 45000, left === 1 ? now + 15000 : Infinity);
+  }
   checkOver();
 }
 function checkOver(force) {
