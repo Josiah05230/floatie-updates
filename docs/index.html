@@ -30,11 +30,18 @@ button{background:#1F2125;border:1px solid #33363C;border-radius:16px;color:#ECE
 button.go{background:#4CC38A;color:#0B0B0D;font-size:22px;width:100%;max-width:440px;border:0}
 button.on{border-color:#4CC38A}
 #grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#capsule{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:72px;font-size:18px}
+#capsule svg{width:34px;height:34px}
+#capsule:disabled{opacity:.5}
+#perks{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.tile.perk{justify-content:center;gap:4px}
+.tile.perk svg{width:28px;height:28px}
+.tile.perk.lock{opacity:.6}
 .tile{position:relative;padding:4px;display:flex;flex-direction:column;align-items:center;font-size:12px;min-height:84px}
 .tile img{width:100%;aspect-ratio:1;object-fit:contain}
 .tile.sel{border:2px solid #D0262E}
 .tile.lock img{filter:brightness(0);opacity:.55}
-#players{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#players{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-content:center;height:108px;overflow:hidden}
 .chip{background:#1F2125;border:1px solid #33363C;border-radius:16px;padding:6px 10px;font-size:14px;display:flex;gap:6px;align-items:center}
 .chip img{width:28px;height:28px}
 #cam-box,#cam-shot{width:min(70vw,300px,34vh);height:min(70vw,300px,34vh);border-radius:50%;overflow:hidden;border:3px solid #4CC38A;flex:none}
@@ -294,6 +301,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="panel" data-tab="World"><div class="looks" id="worlds"></div></div>
   <div class="panel" data-tab="Slide"><div class="looks" id="slides"></div></div>
   <div class="panel" data-tab="Sky"><div class="looks" id="skys"></div></div>
+  <div class="panel" data-tab="Shop"><button id="capsule"></button><div id="perks"></div></div>
   <div class="small" id="o-msg"></div>
   <button class="go" id="outfit-close" data-icon="check-circle" aria-label="Done"></button>
 </div>

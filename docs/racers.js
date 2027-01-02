@@ -43,6 +43,11 @@ const RACERS = (() => {
     ['taco', 'Taco Tony', 0, 0xd0262e, true, 0, ['got', 2500]], ['narwhal', 'Nibbles', 35, 0xff8fd0, true],
     ['shark', 'Chompers', 0, 0xffd60a, true, 75], ['sloth', 'Snoozy', 0, 0x4cc38a, true, 150],
   ].map(([id, name, wins, ring, secret, plays, need]) => ({ id, name, wins, ring, secret, plays, need }));
+  // Only out of the capsule machine. `odds` is how often each turns up against the others.
+  for (const [id, name, ring, odds] of [['chicken', 'Cluck Norris', 0xe8372c, 12], ['potato', 'Spud', 0x9b6bff, 12], ['hotdog', 'Frank', 0x0a84ff, 12],
+    ['cow', 'Moo-na', 0xff2d92, 12], ['bee', 'Buzz', 0x00c7be, 10], ['mushroom', 'Fun Guy', 0x34c759, 10], ['swirl', 'Sundae', 0x5e5ce6, 10],
+    ['jelly', 'Wobbles', 0xff9500, 6], ['llama', 'Dolly', 0x4cc38a, 6], ['trex', 'Rex', 0xffd60a, 5], ['goldspud', 'GOLDEN SPUD', 0xffbf1f, 2]])
+    list.push({ id, name, wins: 0, ring, odds, cap: true });
   const byId = Object.fromEntries(list.map(r => [r.id, r]));
   // A face arrives as a small picture; it is rounded off once it has loaded.
   const faces = {};
@@ -98,6 +103,6 @@ const RACERS = (() => {
   // Ring colours a player can pick instead of the racer's own.
   const colours = [0xff3b30, 0xff9500, 0xffd60a, 0x34c759, 0x00c7be, 0x0a84ff, 0x5e5ce6, 0xff2d92, 0x222428];
   // Some racers want wins, some just want you to have played.
-  const earned = (r, wins, plays, record) => r.need ? (record?.[r.need[0]] || 0) >= r.need[1] : r.plays ? plays >= r.plays : wins >= r.wins;
+  const earned = (r, wins, plays, record) => r.cap ? false : r.need ? (record?.[r.need[0]] || 0) >= r.need[1] : r.plays ? plays >= r.plays : wins >= r.wins;
   return { list, byId, make, face, colours, earned, rides, rideById };
 })();

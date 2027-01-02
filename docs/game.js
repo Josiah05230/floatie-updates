@@ -26,6 +26,10 @@ const owns = key => !!record().owned?.includes(key);
 const earnCoins = n => store.set('record', { ...record(), got: (record().got || 0) + n });
 const price = x => x.plays ? 40 + x.plays * 20 : Math.min(2000, 80 + x.wins * 40);
 const has = (kind, x) => RACERS.earned(x, myWins, myPlays, record()) || owns(kind + ':' + x.id);
+// One perk at a time, bought with coins.
+const PERKS = [{ id: 'boost', name: 'Head Start', icon: 'flash', cost: 150 }, { id: 'magnet', name: 'Coin Magnet', icon: 'magnet', cost: 200 },
+  { id: 'anchor', name: 'Heavy', icon: 'anchor', cost: 250 }, { id: 'bruiser', name: 'Bruiser', icon: 'bruiser', cost: 300 }];
+const CAPSULE = 60, REFUND = 25;
 
 // A short diary on each phone, sent to the game's database so a problem someone had can be looked up.
 function LOG(text) {
@@ -182,7 +186,7 @@ const SOCIAL = (location.protocol === 'https:' || location.hostname === '127.0.0
   && (!navigator.webdriver || !!localStorage.getItem('ff.testfriends'));
 const myFriendCode = () => store.get('account', null)?.code || (window.Android && Android.friendCode ? Android.friendCode() : '');
 // Each phone also remembers its own record, so unlocks follow a player to another host.
-const hello = () => toHost({ t: 'hello', key, fc: myFriendCode(), name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, ride: looks.ride, face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
+const hello = () => toHost({ t: 'hello', key, fc: myFriendCode(), name: $('name').value.trim() || 'Player', skin, ring: cfg.ring, ride: looks.ride, perk: store.get('perk', null), face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
 
 // Closing or switching apps does not always drop the connection, so a phone on screen says it is here.
 const sayHere = () => { if (!HOST && answered && !kicked && !document.hidden) send({ t: 'here' }); };
@@ -259,7 +263,7 @@ function hostGot(id, m) {
     const bought = key => Array.isArray(m.owned) && m.owned.includes(key);
     const ok = RACERS.byId[m.skin] && (RACERS.earned(RACERS.byId[m.skin], w, playsOf(k), m) || bought('skin:' + m.skin));
     if (!H.players.has(id)) toOne(id, { t: 'chatlog', list: CHAT.history() });
-    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && (RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) || bought('ride:' + m.ride)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '', stats: { wins: w, plays: playsOf(k), ...cleanStats(m) } });
+    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && (RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) || bought('ride:' + m.ride)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '', perk: PERKS.some(p => p.id === m.perk) && bought('perk:' + m.perk) ? m.perk : null, stats: { wins: w, plays: playsOf(k), ...cleanStats(m) } });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
     rejoin(id, k);
     return sendLobby();
@@ -309,7 +313,7 @@ function take(k) {
 }
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
-const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, ride, face, lane, bot }) => ({ id, name, skin, ring, ride, face, lane, skill: bot?.skill }));
+const entsMsg = ents => [...ents.values()].map(({ id, name, skin, ring, ride, face, lane, perk, bot }) => ({ id, name, skin, ring, ride, face, lane, perk, skill: bot?.skill }));
 const raceMsg = R => ({ t: 'race', taken: R.taken && [...R.taken], game: R.game, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, bump: R.bump, ents: entsMsg(R.ents) });
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
@@ -344,7 +348,7 @@ function startGun(R) {
 function hostStart() {
   if (H.race || !H.players.size) return;
   const ents = new Map();
-  for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring, ride: p.ride, face: p.face });
+  for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk });
   if (H.bots) {
     const [low, spread] = SKILL[cfg.skill];
     const names = RACERS.list.filter(r => !r.secret && r.id !== 'selfie').sort(() => Math.random() - .5);
@@ -673,7 +677,7 @@ function leavePool() {
 
 // ---------- race ----------
 function newCar(e) {
-  const car = { id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
+  const car = { perk: e.perk, id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: e.perk === 'boost' ? 1.6 : 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
   car.body = RACERS.make(e.skin, e.ring, e.face, e.ride);
   car.body.scale.setScalar(1.3);                    // big, easy-to-read floaties
   car.shadow = FX_MESH.shadow();
@@ -886,7 +890,7 @@ function raceTick(now, dt) {
     const was = me.s;
     step(T, me, input, dt, race.cars.values());
     if (!me.air && me.s - was < 12) T.coins?.forEach((c, i) => {
-      if (was <= c.s && me.s > c.s && Math.abs(me.a - c.a) < .3 && !race.coins.has(i)) {
+      if (was <= c.s && me.s > c.s && Math.abs(me.a - c.a) < (me.perk === 'magnet' ? .8 : .3) && !race.coins.has(i)) {
         race.coins.add(i); earnCoins(1); race.group.userData.takeCoin(i); SOUND.play('coin');
         $('got').textContent = race.coins.size;
       }
@@ -1098,25 +1102,63 @@ function party() {
   const r = mine.find(x => !seen.includes(x.id));
   store.set('partied', r ? [...seen, r.id] : seen);
   if (!r) return;
-  $('party-title').textContent = r.secret ? 'SECRET FOUND!' : 'NEW FRIEND!';
-  $('party').classList.toggle('secret', !!r.secret);
+  reveal(r, r.secret ? 'SECRET FOUND!' : 'NEW FRIEND!', r.secret, () => setTimeout(party, 200));
+}
+function reveal(r, title, big, after) {
+  $('party-title').textContent = title;
+  $('party').classList.toggle('secret', !!big);
   $('party-img').src = thumb(r.id, cfg.ring, r.id === 'selfie' ? store.get('face', null) : null);
   $('party-name').textContent = r.name;
   const bits = $('confetti');
-  bits.replaceChildren(...Array.from({ length: r.secret ? 160 : 80 }, (_, i) => {
+  bits.replaceChildren(...Array.from({ length: big ? 160 : 80 }, (_, i) => {
     const b = document.createElement('i');
     b.style.cssText = `left:${Math.random() * 100}%;background:hsl(${i * 47 % 360} 95% 60%);animation-delay:${Math.random() * 1.6}s;animation-duration:${2 + Math.random() * 2}s;--drift:${Math.random() * 160 - 80}px`;
     return b;
   }));
   $('party').hidden = false;
   [523, 659, 784, 1047, 784, 1047].forEach((f, i) => SOUND.note(f, i * .13, i === 5 ? .7 : .16, 'triangle', .16));
-  const done = () => { $('party').hidden = true; bits.replaceChildren(); setTimeout(party, 200); };
+  const done = () => { $('party').hidden = true; bits.replaceChildren(); after?.(); };
   $('party-later').onclick = done;
   $('party-wear').onclick = () => {
     if (r.id !== 'selfie') { skin = r.id; store.set('skin', skin); drawGrid(); drawLooks(); hello(); }
     done();
   };
 }
+// A capsule is luck: usually someone new, sometimes a double that pays some coins back.
+function capsule() {
+  if (purse() < CAPSULE || !$('party').hidden) return;
+  const pool = RACERS.list.filter(r => r.cap);
+  let roll = Math.random() * pool.reduce((n, r) => n + r.odds, 0);
+  const r = pool.find(x => (roll -= x.odds) < 0) || pool[0], key = 'skin:' + r.id, dup = owns(key), was = record();
+  store.set('record', { ...was, spent: (was.spent || 0) + CAPSULE - (dup ? REFUND : 0), owned: dup ? was.owned : [...(was.owned || []), key] });
+  reveal(r, dup ? `DOUBLE! +${REFUND} coins` : r.odds <= 2 ? 'LEGENDARY!' : r.odds <= 6 ? 'RARE!' : 'NEW FRIEND!', !dup && r.odds <= 6);
+  say(); drawGrid(); drawShop(); hello();
+}
+function drawShop() {
+  const got = RACERS.list.filter(r => r.cap && owns('skin:' + r.id)).length, all = RACERS.list.filter(r => r.cap).length;
+  $('capsule').replaceChildren(Object.assign(document.createElement('span'), { innerHTML: iconSvg('gift') }), `Capsule ${got}/${all}`, coinText(CAPSULE));
+  $('capsule').disabled = purse() < CAPSULE;
+  $('capsule').onclick = capsule;
+  $('perks').textContent = '';
+  const on = store.get('perk', null);
+  for (const p of PERKS) {
+    const b = document.createElement('button'), locked = !owns('perk:' + p.id);
+    b.className = 'tile perk' + (on === p.id ? ' sel' : '') + (locked ? ' lock' : '');
+    b.innerHTML = iconSvg(p.icon) + `<span>${p.name}</span>`;
+    if (locked) b.append(coinText(p.cost));
+    b.onclick = () => {
+      if (locked) {
+        const r = record();
+        if (purse() < p.cost) return say(`${PERK_TEXT[p.id]} Costs ${p.cost}. `, coinText(purse()));
+        store.set('record', { ...r, spent: (r.spent || 0) + p.cost, owned: [...(r.owned || []), 'perk:' + p.id] });
+      }
+      store.set('perk', !locked && on === p.id ? null : p.id);
+      say(PERK_TEXT[p.id] + ' ', coinText(purse())); drawShop(); hello();
+    };
+    $('perks').append(b);
+  }
+}
+const PERK_TEXT = { boost: 'Start every race with a burst of speed.', magnet: 'Grab coins from much further away.', anchor: 'Much harder to sweep off.', bruiser: 'You sweep others much harder.' };
 // Shows one page of a box's children, with arrows under it when there are more.
 function paged(box, per) {
   const items = [...box.children], pages = Math.ceil(items.length / per);
@@ -1150,13 +1192,14 @@ function drawGrid() {
   g.textContent = '';
   for (const r of RACERS.list) {
     const b = document.createElement('button'), locked = !has('skin', r);
-    const need = r.plays ? `${r.plays} race${r.plays > 1 ? 's' : ''}` : `${r.wins} win${r.wins > 1 ? 's' : ''}`;
+    const need = r.cap ? 'Capsule' : r.plays ? `${r.plays} race${r.plays > 1 ? 's' : ''}` : `${r.wins} win${r.wins > 1 ? 's' : ''}`;
     if (locked && r.secret) continue;
     b.className = 'tile' + (locked ? ' lock' : '') + (r.id === skin ? ' sel' : '');
     b.dataset.id = r.id;
     const face = r.id === 'selfie' && !locked ? store.get('face', null) : null;
     b.innerHTML = `<img src="${thumb(r.id, cfg.ring, face)}" alt=""><span>${locked ? need : r.name}</span>`;
     b.onclick = () => {
+      if (locked && r.cap) return say('Found in the capsule machine, in the Shop tab ', coinText(purse()));
       if (locked) return offer('skin', r, r.plays ? `Play ${r.plays - myPlays} more` : `Win ${r.wins - myWins} more`, drawGrid);
       say();
       const wear = () => { skin = r.id; store.set('skin', skin); drawGrid(); drawLooks(); hello(); };
@@ -1213,14 +1256,14 @@ function drawTabs() {
   const slide = !myWorld().floor;                           // slide paint is for the water park
   if (tab === 'Slide' && !slide) tab = 'World';
   $('tabs').textContent = '';
-  for (const t of ['Rider', 'Floatie', 'World', 'Slide', 'Sky']) {
+  for (const t of ['Rider', 'Floatie', 'World', 'Slide', 'Sky', 'Shop']) {
     if (t === 'Slide' && !slide) continue;
-    const ICON = { Rider: 'account', Floatie: 'tire', World: 'map', Slide: 'water', Sky: 'weather-partly-cloudy' };
-    $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; say(); drawTabs(); } }));
+    const ICON = { Rider: 'account', Floatie: 'tire', World: 'map', Slide: 'water', Sky: 'weather-partly-cloudy', Shop: 'gift' };
+    $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; say(); drawShop(); drawTabs(); } }));
   }
   for (const p of document.querySelectorAll('[data-tab]')) p.hidden = p.dataset.tab !== tab;
 }
-$('outfit-btn').onclick = () => { drawSettings(); drawGrid(); drawLooks(); $('outfit').classList.add('on'); };
+$('outfit-btn').onclick = () => { drawSettings(); drawGrid(); drawLooks(); drawShop(); $('outfit').classList.add('on'); };
 $('outfit-close').onclick = () => $('outfit').classList.remove('on');
 // A friend's profile is what they showed the last time you were in a room together.
 function remember(o) {
@@ -1251,8 +1294,8 @@ function drawLobby() {
     p.append(c);
   }
   $('menu').classList.toggle('crowd', lobby.players.length > 1);
-  p.classList.toggle('many', lobby.players.length > 15);
-  p.classList.toggle('faces', lobby.players.length > 28);
+  p.classList.toggle('many', lobby.players.length > 9);
+  p.classList.toggle('faces', lobby.players.length > 12);
   fitMenu();
   // The app must not reload for an update while friends are here.
   if (HOST && window.Android && Android.busy) Android.busy(lobby.players.length > 1);
