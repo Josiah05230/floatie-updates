@@ -200,6 +200,18 @@ const FRIENDS = (() => {
     await signIn();
     await db('PUT', 'presence/' + account.uid, { name: myName(), room: r, at: { '.sv': 'timestamp' } });
   }
+  // The web version's notices: this browser's push address, kept where only the sender can read it.
+  const PUSH_KEY = 'BIaca9u4Exf8yBHbUILfsPdN9VNqLS4cS74A8PCYIYfoFa56vTHFCz8tLSyKejYfFWo913OnlD6t-6t2c0xpLLQ';
+  async function push() {
+    if (await Notification.requestPermission() !== 'granted') return false;
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true,
+      applicationServerKey: Uint8Array.from(atob(PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
+    const { endpoint, keys } = sub.toJSON();
+    await myCode();
+    await db('PUT', 'push/' + account.uid, { endpoint, p256dh: keys.p256dh, auth: keys.auth });
+    return true;
+  }
   let offline = false;
   async function tick() {
     try { await beat(); await refresh(); await flush(); await sync(); await publish().catch(e => console.warn('profile not shared', e.message)); offline = false; }
@@ -207,7 +219,7 @@ const FRIENDS = (() => {
   }
   return {
     log(text) { if (account?.uid) db('PUT', 'logs/' + account.uid, { name: myName(), ver: navigator.userAgent.slice(0, 200), log: text.slice(-18000), at: { '.sv': 'timestamp' } }).catch(() => {}); },
-    watch, google,
+    watch, google, push,
     signedIn: () => !!account?.google,
     start(opts) {
       account = store.get('account', null);   // here, not above: store comes with game.js, which loads after this file

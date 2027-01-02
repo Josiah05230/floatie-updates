@@ -16,3 +16,17 @@ self.addEventListener('fetch', e => {
     }
   }));
 });
+
+// Invites and friend requests while the game is closed (sent by tools/notify).
+self.addEventListener('push', e => {
+  const n = e.data.json();
+  e.waitUntil(self.registration.showNotification(n.title, { body: n.body, tag: n.tag, icon: 'icon-192.png', data: n.room || '' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const room = e.notification.data, url = new URL(room ? './?room=' + room : './', self.registration.scope).href;
+  e.waitUntil(clients.matchAll({ type: 'window' }).then(all => {
+    // A game already open just comes forward: it shows the invite itself.
+    return all[0] ? all[0].focus() : clients.openWindow(url);
+  }));
+});

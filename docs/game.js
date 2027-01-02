@@ -1882,7 +1882,9 @@ function drawFriends() {
   if (offline) $('f-msg').textContent = 'No connection. Friends need the internet.';
   else if ($('f-msg').textContent.startsWith('No connection')) $('f-msg').textContent = '';
   paged(list, Math.max(2, Math.floor((innerHeight - 500) / 60)));
-  $('f-alert').hidden = !(window.Android && Android.alerts);
+  const web = SOCIAL && !window.Android && location.protocol === 'https:';
+  $('f-alert').hidden = !(web || (window.Android && Android.alerts));
+  $('f-alert').classList.toggle('go', web && window.Notification?.permission === 'granted');
   $('f-google').hidden = !(SOCIAL && window.Android && Android.google);
   webGoogle();
   $('f-google').textContent = FRIENDS.signedIn() ? 'Google \u2713' : 'Google';
@@ -1926,7 +1928,15 @@ if (SOCIAL) {
       .catch(() => { $('f-msg').textContent = 'No connection. Try again.'; });
   };
   codeInput($('f-add'), 6, () => $('f-go').click());
-  $('f-alert').onclick = () => openSettings('alerts');
+  $('f-alert').onclick = () => {
+    if (window.Android) return openSettings('alerts');
+    // An iPhone only allows notices to a game saved on the home screen.
+    if (!window.PushManager) { $('f-msg').textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'Tap Share, Add to Home Screen, then open it and tap the bell.' : 'This browser cannot show notices.'; return; }
+    FRIENDS.push().then(ok => { $('f-msg').textContent = ok ? 'Invites will notify you.' : 'Notifications are blocked for this site.'; drawFriends(); })
+      .catch(e => { LOG('push ' + e.message); $('f-msg').textContent = 'Could not turn on. Try again.'; });
+  };
+  // Refreshed each visit: a browser can change its push address.
+  if (!window.Android && window.PushManager && window.Notification?.permission === 'granted') setTimeout(() => FRIENDS.push().catch(e => LOG('push ' + e.message)), 5000);
 $('f-google').onclick = () => { $('f-msg').textContent = ''; Android.google(); };
 window.onGoogle = (idToken, why) => {
   if (!idToken) { $('f-msg').textContent = why; return; }
