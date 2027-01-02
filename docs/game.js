@@ -123,7 +123,8 @@ const toOne = (id, m) => id === 'host' ? clientGot(m) : send({ to: id, m });
 
 function connect() {
   ws = ONLINE ? onlineSocket(HOST, ROOM) : new WebSocket(`ws://${location.host}/ws${HOST ? '?host=1' : ''}`);
-  ws.onopen = () => { $('msg').textContent = ''; if (!HOST) { answered = false; greet(ws); } };
+  ws.onopen = () => { $('msg').textContent = ''; if (!HOST) { answered = false; hostClock = { ahead: 0, rtt: 1e9 }; heardAny = performance.now(); greet(ws); } };
+  opened = performance.now();
   ws.onclose = () => {
     if (kicked) return;
     $('msg').textContent = ONLINE ? 'Cannot reach your friend. Is their game open? Trying again...' : 'Lost the host. Trying again...';
@@ -136,12 +137,30 @@ function connect() {
     setTimeout(connect, 1500);
   };
   ws.onmessage = e => {
+    heardAny = performance.now();
     const d = JSON.parse(e.data);
     if (!HOST) return clientGot(d);
     if (d.gone) hostGone(d.gone); else hostGot(d.from, d.m);
   };
   if (HOST) hello();
 }
+// A connection can die without saying so, which left people sitting alone. Pings are answered every 2 s, so silence means start over.
+let heardAny = 0, opened = 0, watched = performance.now();
+function redial(why) {
+  const old = ws, closed = old.onclose;
+  LOG('redial: ' + why);
+  old.onopen = old.onmessage = old.onclose = null;
+  old.close();
+  closed();
+}
+setInterval(() => {
+  const now = performance.now(), slept = now - watched > 5000;
+  watched = now;
+  if (HOST || kicked || !ws) return;
+  if (slept || document.hidden) { heardAny = opened = now; return; }
+  if (ws.readyState === 1 && now - heardAny > 12000) redial('silent');
+  else if (ws.readyState === 0 && now - opened > 20000) redial('never opened');
+}, 2000);
 // myConn is what the host calls this connection; myId is our floatie, which outlives a dropped one.
 let answered = false, myConn = null, kicked = false;
 // The host may still be loading (it reloads to update), so say hello until it answers.
@@ -452,6 +471,7 @@ function clientGot(m) {
   if (kicked) return;
   if (m.t === 'kicked') {
     kicked = true;
+    store.set('last', null);
     if (race) endRace();
     lobby = { players: [], bots: true, racing: false };
     show('menu');
@@ -461,6 +481,7 @@ function clientGot(m) {
   }
   if (m.t === 'you') {
     answered = true; myConn = m.id; if (!race) myId = m.id; myWins = m.wins; myPlays = m.plays || 0; setTimeout(party, 300);
+    if (!HOST) send({ t: 'ping', c: performance.now() });      // know the host's clock before the first start
     const r = store.get('record', {});
     store.set('record', { ...r, wins: Math.max(myWins, r.wins || 0), plays: Math.max(myPlays, r.plays || 0) });
     drawGrid(); drawLooks();
@@ -500,14 +521,17 @@ function clientGot(m) {
   }
   // The start, on the host's clock, so a message that arrives late only shortens this phone's countdown.
   if (m.t === 'go' && race && race.seed === m.seed) {
-    race.t0 = !HOST && hostClock.rtt < 1e9 ? m.at - hostClock.ahead : performance.now() + m.in;
+    const at = m.at - hostClock.ahead, left = at - performance.now();
+    race.t0 = !HOST && hostClock.rtt < 1e9 && left > -1000 && left <= m.in + 500 ? at : performance.now() + m.in;
     if (!HOST) LOG(`go with ${Math.round(race.t0 - performance.now())} ms left`);
     return;
   }
   if (m.t === 'pong') {
     const now = performance.now(), rtt = now - m.c;
     hostClock.rtt += 20;                                   // let an old best reading age out
-    if (rtt < hostClock.rtt) { hostClock.rtt = rtt; hostClock.ahead = m.h + rtt / 2 - now; }
+    const ahead = m.h + rtt / 2 - now;
+    // A clock that moved by more than the trip takes is a new clock (the host page reloaded).
+    if (rtt < hostClock.rtt || Math.abs(ahead - hostClock.ahead) > rtt + hostClock.rtt + 500) { hostClock.rtt = rtt; hostClock.ahead = ahead; }
     return;
   }
   if ((m.t === 'world' || m.t === 'mini') && race) for (const id of m.out) { const c = race.cars.get(id); if (c) c.gone = true; }
@@ -1204,8 +1228,17 @@ function remember(o) {
   seen[o.fc] = { name: o.name, skin: o.skin === 'selfie' ? 'duck' : o.skin, ring: o.ring, ride: o.ride, stats: o.stats, fc: o.fc };
   store.set('profiles', Object.fromEntries(Object.entries(seen).slice(-40)));
 }
+// Whoever ends up alone (app closed, page lost) gets one tap back to the room they were just in.
+function drawBack() {
+  const last = store.get('last', null);
+  $('back').hidden = !(HOST && last && lobby.players.length < 2 && last.room !== ROOM && Date.now() - last.at < 1800000);
+  if (last) $('back').textContent = 'Back to room ' + last.room;
+  $('back').onclick = () => join(last.room);
+}
+setInterval(() => { if (ONLINE && !HOST && answered && !kicked && !document.hidden) store.set('last', { room: ROOM, at: Date.now() }); }, 5000);
 function drawLobby() {
   if (SOCIAL) drawFriends();
+  drawBack();
   const p = $('players');
   p.textContent = '';
   for (const o of lobby.players) {
@@ -1685,16 +1718,24 @@ function keepSmooth(dt) {
 }
 
 // ---------- loop ----------
-let prev = performance.now();
+let prev = performance.now(), badFrame = '', ticked = 0;
+// A hidden page draws nothing, but the host still has bots to run and everyone else to keep posted.
+setInterval(() => {
+  const now = performance.now();
+  if (HOST && H.race && now - prev > 500) for (let t = Math.max(prev, ticked, now - 1500); t < now; t += 50) hostTick(Math.min(now, t + 50), .05);
+  ticked = now;
+}, 250);
 function frame() {
   requestAnimationFrame(frame);     // asked for first: one bad frame must not freeze the screen for good
   const now = performance.now(), dt = Math.min(.05, (now - prev) / 1000);
   prev = now;
   clock.value = now / 1000 % 1000;
-  spray.tick(dt);
-  if (race && !race.away) { dropDemo(); raceTick(now, dt); }
-  if (HOST) hostTick(now, dt);
-  if (!race || race.away) demoTick(dt);
+  try {
+    spray.tick(dt);
+    if (race && !race.away) { dropDemo(); raceTick(now, dt); }
+    if (HOST) hostTick(now, dt);
+    if (!race || race.away) demoTick(dt);
+  } catch (e) { if (e.message !== badFrame) LOG(`error frame ${badFrame = e.message} ${(e.stack || '').split('\n')[1] || ''}`); }
   renderer.render(scene, camera);
   keepSmooth(dt);
 }

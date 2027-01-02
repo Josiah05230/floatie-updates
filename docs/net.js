@@ -31,7 +31,9 @@ function onlineSocket(host, code) {
   if (host) {
     sock.send = text => {
       const { to, m } = JSON.parse(text), s = JSON.stringify(m);
-      for (const [id, c] of guests) if ((to === null || to === id) && c.open) c.send(s);
+      // A phone that has fallen behind skips old positions, so it catches up instead of lagging ever further.
+      const fresh = m.t === 'world' || m.t === 'mini' || m.t === 'pool';
+      for (const [id, c] of guests) if ((to === null || to === id) && c.open && !(fresh && (c.dataChannel?.bufferedAmount || 0) > 16000)) c.send(s);
     };
     const listen = () => {
       peer = new Peer(PEER_PREFIX + code);
@@ -61,6 +63,7 @@ function onlineSocket(host, code) {
       watch(conn, fail);
     });
   }
+  sock.close = () => { if (dead) return; dead = true; sock.readyState = 3; if (peer) peer.destroy(); };
   addEventListener('pagehide', () => { if (peer) peer.destroy(); });
   return sock;
 }
