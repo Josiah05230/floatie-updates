@@ -1402,6 +1402,9 @@ let appNew = false, asked = false;
 if (window.Android && Android.check) setTimeout(() => Android.check(), 6000);
 $('nv-yes').onclick = () => { $('newver').classList.remove('on'); Android.download(); };
 $('nv-no').onclick = () => $('newver').classList.remove('on');
+const askedAlerts = on => { store.set('askedAlerts', true); $('askal').classList.remove('on'); LOG('alerts asked ' + (on ? 'yes' : 'no')); if (on) Android.alerts(true); };
+$('al-yes').onclick = () => askedAlerts(true);
+$('al-no').onclick = () => askedAlerts(false);
 applyCfg();
 $('again').onclick = () => race ? leavePool() : show('menu');
 $('splash').onclick = () => show(null);
@@ -1547,7 +1550,7 @@ function drawFriends() {
       if (remove.textContent === 'Remove') { remove.textContent = 'Sure?'; return; }
       return FRIENDS.remove(uid);
     });
-    const ask = button('Invite', () => FRIENDS.invite(uid).then(() => { invitedNow.set(uid, Date.now()); drawFriends(); setTimeout(drawFriends, 15500); }));
+    const ask = button('Invite', () => FRIENDS.invite(uid).then(() => { invitedNow.set(uid, Date.now()); LOG('invite ' + f.name); if (!live[uid]?.playing) $('f-msg').textContent = f.name + ' is not in the game. A notice reaches them only if theirs are on.'; drawFriends(); setTimeout(drawFriends, 15500); }));
     if (Date.now() - invitedNow.get(uid) < 15000) { ask.textContent = 'Invited'; ask.disabled = true; }
     const buttons = [];
     if (elsewhere && !here) buttons.push(button('Join', () => join(l.room), 'go'));
@@ -1669,6 +1672,8 @@ setInterval(lookForUpdate, 120000);
 setInterval(() => {
   const idle = !race && !(HOST && H.race) && $('menu').classList.contains('on') && !$('settings').classList.contains('on') && !$('outfit').classList.contains('on') && !$('joiner').classList.contains('on') && !$('invite').classList.contains('on') && document.activeElement.tagName !== 'INPUT';
   if (appNew && !asked && idle) { asked = true; $('newver').classList.add('on'); }
+  // Invites only reach a closed app with notifications on, and they start off, so ask once.
+  else if (idle && SOCIAL && window.Android?.alerts && !Android.alertsOn() && !store.get('askedAlerts', false) && Object.keys(FRIENDS.state().friends).length && !$('newver').classList.contains('on')) $('askal').classList.add('on');
   if (!staged || !idle) return;
   staged = false;
   if (HOST) toAll({ t: 'reload' });
