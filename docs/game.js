@@ -724,7 +724,7 @@ function gotTaken(k) {
 function startRace(m) {
   endRace();
   dropDemo();
-  const sky = pickLook(SKIES, looks.sky, lookScore()), track = makeTrack(m.seed, m.len, m.kind), world = myWorld(), bump = track.bump = m.bump || 0, group = track.mesh(clock, pickLook(SLIDES, looks.slide, lookScore()), sky, world);
+  const world = myWorld(m.seed), sky = placeSky(world), track = makeTrack(m.seed, m.len, m.kind), bump = track.bump = m.bump || 0, group = track.mesh(clock, placeSlide(world), sky, world);
   skyDome.set(sky);
   scene.add(group);
   race = { wet: !world.floor, game: m.game, seed: m.seed, offline: 0, heard: 0, track, group, cars: new Map(), t0: performance.now() + 3500, steer: 0, jump: false, dive: false, sent: 0, done: false, over: false, pool: poolOf(track), splashUntil: 0, camReady: false, beat: 4, shake: 0, popUntil: 0, aim: 0, coins: new Set() };
@@ -1111,7 +1111,7 @@ function showResults(order, { teams, cup } = {}) {
     : order[0]?.id === myId ? 'You win!' : 'Results';
   show('results');
   // Wins arrive right after the results.
-  const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays, record())), ...[...SLIDES, ...SKIES, ...WORLDS].filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];
+  const unlocked = () => [...RACERS.list.filter(r => RACERS.earned(r, myWins, myPlays, record())), ...WORLDS.filter(x => x.wins <= lookScore()), ...RACERS.rides.filter(r => RACERS.earned(r, myWins, myPlays))];
   const before = unlocked(), place = order.findIndex(o => o.id === myId);
   const cupPlace = last ? cup.table.findIndex(o => o.id === myId) : -1;
   const mySide = teams && order[place]?.team === teams.won;
@@ -1246,8 +1246,15 @@ function drawGrid() {
   }
   paged(g, 8);
 }
-const looks = { slide: store.get('slide', 'park'), sky: store.get('sky', 'park'), world: store.get('world', 'water'), ride: store.get('ride', 'tube') };
-const myWorld = () => pickLook(WORLDS, looks.world, lookScore());
+const looks = { world: store.get('world', 'water'), ride: store.get('ride', 'tube') };
+// Someone who had picked a slide paint keeps it: it is a place now.
+if (looks.world === 'water' && store.get('slide', 'park') !== 'park') looks.world = WORLDS.find(w => w.slide === store.get('slide', 'park'))?.id || 'water';
+// "Surprise me" takes any open place, a new one each race.
+const myWorld = seed => {
+  const open = WORLDS.filter(w => placeOpen(w, lookScore()));
+  if (looks.world === 'random') return seed == null ? WORLDS[0] : open[Math.abs(Math.floor(seed)) % open.length];
+  return open.find(w => w.id === looks.world) || WORLDS[0];
+};
 function drawLooks() {
   const picked = (kind, id) => { looks[kind] = id; store.set(kind, id); drawLooks(); };
   const rides = $('rides');
@@ -1266,36 +1273,30 @@ function drawLooks() {
     rides.append(b);
   }
   paged(rides, 8);
-  for (const [kind, list] of [['world', WORLDS], ['slide', SLIDES], ['sky', SKIES]]) {
-    const row = $(kind + 's');
-    row.textContent = '';
-    for (const x of list) {
-      const b = document.createElement('button'), locked = x.wins > lookScore() && !owns(kind + ':' + x.id);
-      b.className = 'look' + (pickLook(list, looks[kind], lookScore()) === x ? ' sel' : '') + (locked ? ' lock' : '');
-      const colors = (x.colors || (x.top ? [x.top, x.low] : [x.floor?.colors[0] ?? 0x2fb7c9, x.ground ?? 0x2f7fd6])).map(c => '#' + c.toString(16).padStart(6, '0'));
-      b.style.background = `linear-gradient(135deg, ${colors.join(', ')})`;
-      b.textContent = locked ? `${x.wins} win${x.wins > 1 ? 's' : ''}` : x.name;
-      b.onclick = () => {
-        if (locked) return offer(kind, x, `Win ${x.wins - myWins} more`, drawLooks);
-        say();
-        picked(kind, x.id);
-      };
-      row.append(b);
-    }
-    paged(row, 12);
+  const row = $('worlds');
+  row.textContent = '';
+  const hex = c => '#' + c.toString(16).padStart(6, '0');
+  for (const x of [{ id: 'random', name: 'Surprise me', wins: 0 }, ...WORLDS]) {
+    const b = document.createElement('button'), locked = x.id !== 'random' && !placeOpen(x, lookScore());
+    b.className = 'look' + (looks.world === x.id ? ' sel' : '') + (locked ? ' lock' : '');
+    const colors = x.id === 'random' ? [0xff3d9a, 0xffd23f, 0x4cc38a, 0x2f8fe0] : x.floor ? [x.floor.colors[0], x.ground] : placeSlide(x).colors;
+    b.style.background = `linear-gradient(135deg, ${colors.map(hex).join(', ')})`;
+    b.textContent = locked ? `${x.wins} win${x.wins > 1 ? 's' : ''}` : x.name;
+    b.onclick = () => {
+      if (locked) return offer('world', x, `Win ${x.wins - myWins} more`, drawLooks);
+      say();
+      picked('world', x.id);
+    };
+    row.append(b);
   }
+  paged(row, 12);
   drawTabs();
 }
 let tab = 'Rider';
 function drawTabs() {
-  const slide = !myWorld().floor;                           // slide paint is for the water park
-  if (tab === 'Slide' && !slide) tab = 'World';
   $('tabs').textContent = '';
-  for (const t of ['Rider', 'Floatie', 'World', 'Slide', 'Sky', 'Shop']) {
-    if (t === 'Slide' && !slide) continue;
-    const ICON = { Rider: 'account', Floatie: 'tire', World: 'map', Slide: 'water', Sky: 'weather-partly-cloudy', Shop: 'gift' };
-    $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; say(); drawShop(); drawTabs(); } }));
-  }
+  const ICON = { Rider: 'account', Ride: 'tire', Place: 'map', Shop: 'gift' };
+  for (const t in ICON) $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; say(); drawShop(); drawTabs(); } }));
   for (const p of document.querySelectorAll('[data-tab]')) p.hidden = p.dataset.tab !== tab;
 }
 $('outfit-btn').onclick = () => { drawSettings(); drawGrid(); drawLooks(); drawShop(); $('outfit').classList.add('on'); };
@@ -1785,11 +1786,11 @@ setInterval(() => {
 // A slow ride down a slide in your colours, with your floatie, behind the menu.
 let demo = null;
 function demoTick(dt) {
-  const theme = pickLook(SLIDES, looks.slide, lookScore()), sky = pickLook(SKIES, looks.sky, lookScore()), want = theme.id + sky.id + looks.world + looks.ride + skin + cfg.ring;
+  const world = myWorld(), theme = placeSlide(world), sky = placeSky(world), want = world.id + looks.ride + skin + cfg.ring;
   if (!demo || demo.want !== want) {
     const s = demo ? demo.s : 40;
     dropDemo();
-    const track = makeTrack(7), group = track.mesh(clock, theme, sky, myWorld()), car = newCar({ id: 'demo', skin, ring: cfg.ring, ride: looks.ride, lane: 0 });
+    const track = makeTrack(7), group = track.mesh(clock, theme, sky, world), car = newCar({ id: 'demo', skin, ring: cfg.ring, ride: looks.ride, lane: 0 });
     group.add(car.mesh);
     skyDome.set(sky);
     scene.add(group);

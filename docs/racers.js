@@ -74,7 +74,7 @@ const RACERS = (() => {
   }
   // What they ride. Same size and handling, whatever the shape.
   const rides = [
-    ['tube', 'Tube', 0], ['donut', 'Donut', 0, 3], ['duck', 'Duck', 1], ['sled', 'Sled', 3], ['box', 'Cardboard', 0, 8], ['cart', 'Coaster Car', 5], ['saucer', 'Saucer', 10],
+    ['tube', 'Tube', 0], ['donut', 'Donut', 0, 3], ['duck', 'Duck', 1], ['sled', 'Sled', 3], ['box', 'Cardboard', 0, 8], ['cart', 'Coaster Car', 5], ['saucer', 'Saucer', 10], ['banana', 'Banana', 0, 2], ['pizza', 'Pizza', 0, 5], ['toilet', 'Toilet', 1], ['bathtub', 'Bathtub', 2], ['shark', 'Shark', 4], ['rocket', 'Rocket', 7],
   ].map(([id, name, wins, plays]) => ({ id, name, wins, plays }));
   const rideById = Object.fromEntries(rides.map(r => [r.id, r]));
   function make(id, colour, url, ride) {

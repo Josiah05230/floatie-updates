@@ -85,7 +85,7 @@
       const mark = race.mark = new THREE.Mesh(new THREE.RingGeometry(2, 2.4, 40), new THREE.MeshBasicMaterial({ color: 0xffffff }));
       mark.rotation.x = -Math.PI / 2;
       race.group.add(mark);
-      skyDome.set(pickLook(SKIES, looks.sky, lookScore()));
+      skyDome.set(placeSky(myWorld()));
       size(START);
       $('jump').textContent = 'DASH';
       pop('Bumper Pool', '#ffffff');
