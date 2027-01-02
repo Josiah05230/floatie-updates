@@ -618,7 +618,7 @@ function clientGot(m) {
     const c = race.cars.get(m.id);
     if (!c) return;
     race.group.remove(c.mesh);
-    c.trail?.dispose();
+    c.trail?.dispose?.();
     race.cars.delete(m.id);
     $('bar').querySelector(`[data-id="${m.id}"]`)?.remove();
   }
@@ -786,7 +786,7 @@ function endRace() {
   $('nosignal').style.display = $('nowhy').style.display = 'none';
   if (!race) return;
   scene.remove(race.group);
-  for (const c of race.cars.values()) c.trail?.dispose();
+  for (const c of race.cars.values()) c.trail?.dispose?.();
   race.group.userData.dispose();
   if (race.mini) miniEnd();
   race = null;
