@@ -154,6 +154,16 @@ const FRIENDS = (() => {
     await db('PUT', 'saves/' + account.uid, next);
     sent = here();
   }
+  // What friends see on your profile: they can read it once you have added them.
+  let shown = '';
+  async function publish() {
+    const r = store.get('record', {}), face = store.get('skin', 'duck'), ring = cfg.ring;
+    const next = { name: myName(), skin: face === 'selfie' ? 'duck' : face, ...(ring ? { ring } : {}), ride: looks.ride,
+      stats: Object.fromEntries(['wins', 'plays', 'best', 'far', 'snipes'].map(k => [k, +r[k] || 0])) };
+    if (JSON.stringify(next) === shown) return;
+    await db('PUT', 'profiles/' + account.uid, next);
+    shown = JSON.stringify(next);
+  }
   // The app watches for these friends while it is closed.
   function watch() {
     if (window.Android && Android.watch && account?.uid) Android.watch(JSON.stringify({ opts: store.get('alerts', {}), key: KEY, db: DB, uid: account.uid, refresh: account.refresh, friends: Object.keys(friends) }));
@@ -167,6 +177,7 @@ const FRIENDS = (() => {
       try {
         const p = await db('GET', 'presence/' + uid);
         next[uid] = { mutual: true, playing: !!p && Date.now() - p.at < FRESH, room: p?.room, name: p?.name };
+        next[uid].profile = await db('GET', 'profiles/' + uid).catch(() => live[uid]?.profile);
       } catch (e) {
         if (e.status !== 401) throw e;
         next[uid] = { mutual: false };                          // they have not added us yet
@@ -186,7 +197,7 @@ const FRIENDS = (() => {
   }
   let offline = false;
   async function tick() {
-    try { await beat(); await refresh(); await flush(); await sync(); offline = false; }
+    try { await beat(); await refresh(); await flush(); await sync(); await publish().catch(e => console.warn('profile not shared', e.message)); offline = false; }
     catch (e) { if (!offline) console.warn('friends offline', e.message); offline = true; changed(); }
   }
   return {

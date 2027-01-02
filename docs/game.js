@@ -1474,9 +1474,9 @@ function drawFriends() {
     if (!(elsewhere && !here)) buttons.push(remove);
     const label = row(f.name, here ? 'In your room' : elsewhere ? 'Playing now' : l.mutual ? 'Not in your room' : 'Waiting for them to add you', buttons, l.playing);
     label.onclick = () => {
-      const o = lobby.players.find(p => p.fc === f.code) || store.get('seen', {})[f.code] || { name: f.name, skin: 'duck', fc: f.code };
+      const o = lobby.players.find(p => p.fc === f.code) || (l.profile && { ...l.profile, fc: f.code }) || store.get('seen', {})[f.code] || { name: f.name, skin: 'duck', fc: f.code };
       showWho(o);
-      if (!o.stats) $('who-msg').textContent = 'Play a round together to see their stats.';
+      if (!o.stats) $('who-msg').textContent = 'Their stats show once they have added you and opened the game.';
     };
   }
   list.hidden = !list.children.length;
