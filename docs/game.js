@@ -567,10 +567,10 @@ $('leave').onclick = leaveRace;
 // ---------- splash pool ----------
 // Past the finish you keep sliding: turn by dragging, dash with the button, bump your friends.
 const POOL_R = 25.5;
-function poolOf(T) {                          // the same spot scenery.js builds it
-  const end = T.at(T.length), p = end.p.clone().addScaledVector(end.fwd, 27);
+function poolOf(T) {
+  const { p, h } = poolSpot(T);
   p.y -= 1.4;                                 // on top of the water
-  return { p, h: Math.atan2(end.fwd.x, end.fwd.z) };
+  return { p, h };
 }
 function enterPool(car) {
   const { p, h } = race.pool, at = car.mesh.position;

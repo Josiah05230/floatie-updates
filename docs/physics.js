@@ -38,10 +38,20 @@ function airStep(T, air, input, dt) {
   return air.p.y < T.minY - 12 ? 'splash' : 'fly';    // a miss only once you're under the whole world
 }
 
-// Dropping straight into the splash pool past the finish counts too. Same spot as scenery.js builds it.
-function inPool(T, p) {
-  const end = T.at(T.length), q = end.p.clone().addScaledVector(end.fwd, 27);
-  return p.y <= q.y - 1.4 && Math.hypot(p.x - q.x, p.z - q.z) < 25 ? { s: T.length, a: 0, pool: true } : null;
+// Where the splash pool sits. A slide that ends steeply must not drop it below where a fall counts as a miss.
+function poolSpot(T) {
+  const end = T.at(T.length), p = end.p.clone().addScaledVector(end.fwd, 27);
+  p.y = end.p.y + Math.max(end.fwd.y, -.23) * 27;
+  return { p, h: Math.atan2(end.fwd.x, end.fwd.z), end };
+}
+
+// Dropping straight into the pool counts too, and so does flying clean over it: you crossed the finish.
+function inPool(T, at) {
+  const { p, h, end } = poolSpot(T);
+  if (at.y > p.y - 1.4) return null;
+  const dx = at.x - end.p.x, dz = at.z - end.p.z;
+  const past = dx * Math.sin(h) + dz * Math.cos(h), side = dx * Math.cos(h) - dz * Math.sin(h);
+  return Math.hypot(at.x - p.x, at.z - p.z) < 30 || (past > 27 && past < 140 && Math.abs(side) < 60) ? { s: T.length, a: 0, pool: true } : null;
 }
 
 // Where you would come down if you carried on like this.

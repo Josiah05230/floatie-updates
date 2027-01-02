@@ -416,7 +416,7 @@ function buildScene(T, time, theme, sky, world = WORLDS[0]) {
     puffs, (d, o) => { d.position.set(o.x, o.y, o.z); d.scale.set(o.r, o.r * .62, o.r * .8); });
 
   // Splash pool, and gates at the start and finish.
-  const end = at(length), pool = end.p.clone().addScaledVector(end.fwd, 27);
+  const end = at(length), pool = poolSpot(T).p;
   pool.y -= 2.5;
   add(new THREE.CylinderGeometry(28, 28, 2, 48), shiny({ color: world.pool || 0x35c8ff, roughness: world.floor ? .7 : .05 })).position.copy(pool);
   add(new THREE.TorusGeometry(28.5, 2, 12, 64), shiny({ color: accent })).position.copy(pool).y += 1;
