@@ -63,6 +63,20 @@ function predict(T, air, input, dt = AIR_DT) {
   return null;
 }
 
+// Bigger riders are slower but shove harder and are easier to run into; small ones are quick but get thrown about.
+const massOf = car => car.mass || 1;
+const paceOf = car => 1 + (1 - massOf(car)) * .2;
+// Who is driving into whom: each side's speed towards the other, times its size. Positive means `car` loses.
+function clash(car, o, ds, da) {
+  const dir = Math.sign(da) || (car.id < o.id ? 1 : -1);          // from o across to car
+  const along = Math.abs(ds) / 2.4, across = Math.abs(da) / .48, n = Math.hypot(along, across) || 1;
+  const closing = Math.max(0, ds < 0 ? (o.v || car.v) - car.v : car.v - (o.v || car.v)) * along / n;
+  const side = v => Math.max(0, v) * HALF * across / n;
+  const theirs = 2 + (ds < 0 ? closing + .5 : 0) + side((o.va || 0) * dir);   // level: the one behind does the shoving
+  const mine = 2 + (ds > 0 ? closing + .5 : 0) + side(-(car.va || 0) * dir);
+  return theirs * massOf(o) - mine * massOf(car);
+}
+
 function step(T, car, input, dt, others, skill = 1) {
   car.boost = Math.max(0, car.boost - dt);
   car.cool = Math.max(0, car.cool - dt);
@@ -71,6 +85,7 @@ function step(T, car, input, dt, others, skill = 1) {
   car.safe = Math.max(0, (car.safe || 0) - dt);
   car.soap = Math.max(0, (car.soap || 0) - dt);
   car.event = car.took = null;
+  skill *= paceOf(car);
   if (T.river) return riverStep(T, car, input, dt, others, skill);
   if (car.air) {
     car.air.owed = (car.air.owed || 0) + dt;
@@ -106,20 +121,22 @@ function step(T, car, input, dt, others, skill = 1) {
     if (o === car || o.air || o.flying) continue;
     const ds = o.s - car.s, da = car.a - o.a;
     if (ds > 1.6 && ds < 14 && Math.abs(da) < .3) push += 2.5;                 // slipstream
-    if (!car.shield && !car.safe && Math.abs(ds) < 2.4 && Math.abs(da) < .48) {               // bump
+    const reach = (massOf(car) + massOf(o)) / 2;                // big floaties take up more slide
+    if (!car.shield && !car.safe && Math.abs(ds) < 2.4 * reach && Math.abs(da) < .48 * reach) {               // bump
+      const shove = Math.max(.6, Math.min(1.6, massOf(o) / massOf(car)));
       const away = Math.sign(da) || (car.id < o.id ? 1 : -1), level = T.bump || 0;
-      // Whoever arrives faster wins the hit; dead level, the one behind does the shoving. Each phone works out its own side of it.
-      const beaten = (o.v || car.v) - car.v + (ds < 0 ? 3 : -3) > 0;
-      car.va += away * 20 * dt;
-      push += (ds > 0 ? -1 : 1) * 18;
-      if (!car.stun) { car.va += away * 1.4; car.stun = .3; car.event = 'bump'; }
+      // Each phone works out its own side of it.
+      const beaten = clash(car, o, ds / reach, da / reach) > 0;
+      car.va += away * 20 * dt * shove;
+      push += (ds > 0 ? -1 : 1) * 18 * shove;
+      if (!car.stun) { car.va += away * 1.4 * shove; car.stun = .3; car.event = 'bump'; }
       if (level && beaten && !(car.team != null && o.team === car.team)) {
         const grip = (car.perk === 'anchor' ? .6 : 1) * (o.perk === 'bruiser' ? 1.3 : 1);
-        car.va = away * (level > 1 ? 5.5 : 3.2) * grip;
+        car.va = away * (level > 1 ? 5.5 : 3.2) * grip * shove;
         car.v *= level > 1 ? .78 : .9;
         car.safe = 1.8; car.stun = .6; car.event = 'swept';
         // Right off the slide: in the air, with a chance to steer back on.
-        if (level > 1 && grip >= 1 && !F.tube && car.s < T.length - 60) return launch(T, car, 9);
+        if (level > 1 && grip * shove >= 1 && !F.tube && car.s < T.length - 60) return launch(T, car, 9);
       }
     }
   }
@@ -173,14 +190,16 @@ function riverStep(T, car, input, dt, others, skill) {
     if (o === car) continue;
     const ds = o.s - car.s, da = car.a - o.a;
     if (ds > 1.6 && ds < 14 && Math.abs(da) < .3 * thin) top += 3;           // slipstream
-    if (car.hopT || car.shield || car.safe || Math.abs(ds) >= 2.4 || Math.abs(da) >= .48 * thin) continue;
+    const reach = (massOf(car) + massOf(o)) / 2;
+    if (car.hopT || car.shield || car.safe || Math.abs(ds) >= 2.4 * reach || Math.abs(da) >= .48 * thin * reach) continue;
+    const shove = Math.max(.6, Math.min(1.6, massOf(o) / massOf(car))), edge = clash(car, o, ds / reach, da / reach / thin);
     const away = Math.sign(da) || (car.id < o.id ? 1 : -1), level = T.bump || 0;
-    car.va += away * 9 * dt;
-    car.v += (ds > 0 ? -1 : 1) * 10 * dt;
-    if (!car.stun) { car.va += away * .8; car.stun = .3; car.event = 'bump'; }
-    if (level && (o.v || car.v) - car.v + (ds < 0 ? 3 : -3) > 4 && !(car.team != null && o.team === car.team)) {
+    car.va += away * 9 * dt * shove;
+    car.v += (ds > 0 ? -1 : 1) * 10 * dt * shove;
+    if (!car.stun) { car.va += away * .8 * shove; car.stun = .3; car.event = 'bump'; }
+    if (level && edge > 1 && !(car.team != null && o.team === car.team)) {
       const grip = (car.perk === 'anchor' ? .6 : 1) * (o.perk === 'bruiser' ? 1.3 : 1);
-      car.va = away * (level > 1 ? 3.6 : 2.2) * grip;
+      car.va = away * (level > 1 ? 3.6 : 2.2) * grip * shove;
       car.v *= level > 1 ? .7 : .85;
       car.safe = 1.8; car.stun = .6; car.event = 'swept';
     }

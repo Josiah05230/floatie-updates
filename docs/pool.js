@@ -23,13 +23,14 @@
     o.x += o.vx * dt; o.z += o.vz * dt;
   }
   // Bounce off another floatie: swap the speed we were closing at. The other phone does its half.
-  function bump(o, p, mate) {               // teammates only nudge apart
+  function bump(o, p, mate, shove = 1) {    // teammates only nudge apart; shove is their size against mine
+    shove = Math.max(.6, Math.min(1.6, shove));
     const dx = o.x - p[0], dz = o.z - p[1], d = Math.hypot(dx, dz) || 1;
     if (d > REACH) return false;
     const nx = dx / d, nz = dz / d, closing = (o.vx - p[2]) * nx + (o.vz - p[3]) * nz;
     o.x += nx * (REACH - d) * .5; o.z += nz * (REACH - d) * .5;
     if (closing >= 0 || mate) return false;
-    o.vx += nx * (4 - closing * 1.05); o.vz += nz * (4 - closing * 1.05);
+    o.vx += nx * (4 - closing * 1.05) * shove; o.vz += nz * (4 - closing * 1.05) * shove;
     return true;
   }
   const report = o => [r1(o.x), r1(o.z), r1(o.vx), r1(o.vz), r1(o.h)];
@@ -99,7 +100,7 @@
         const o = me.o, was = o.cool;
         paddle(o, ix, iz, race.jump, dt);
         if (o.cool > was) { SOUND.play('boost'); spray.burst(me.mesh.position, 40, 0xe8fbff, 9); }
-        for (const c of race.cars.values()) if (c !== me && !c.gone && c.net && bump(o, c.net, me.team != null && c.team === me.team)) { SOUND.play('bump'); spray.burst(me.mesh.position, 20, 0xe8fbff, 8); }
+        for (const c of race.cars.values()) if (c !== me && !c.gone && c.net && bump(o, c.net, me.team != null && c.team === me.team, (c.mass || 1) / (me.mass || 1))) { SOUND.play('bump'); spray.burst(me.mesh.position, 20, 0xe8fbff, 8); }
         if (Math.hypot(o.x, o.z) > r + .7) iAmOut();
         if (now - race.sent > 66) { race.sent = now; toHost({ t: 'mini', s: report(o) }); }
       }
@@ -153,7 +154,7 @@
           dash = d < 8 && Math.hypot(target.state[0], target.state[1]) > mine && Math.random() < dt * 2 * e.bot.skill;
         }
         paddle(o, ix * .75 * e.bot.skill, iz * .75 * e.bot.skill, dash, dt);
-        for (const x of others) bump(o, x.state, e.team != null && x.team === e.team);
+        for (const x of others) bump(o, x.state, e.team != null && x.team === e.team, RACERS.mass(x.skin) / RACERS.mass(e.skin));
         e.state = report(o);
         if (Math.hypot(o.x, o.z) > r + .7) knockOut(R, e);
         if (R !== H.race) return;

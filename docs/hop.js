@@ -21,10 +21,14 @@
   function arena(all) {
     const g = KIT.group();
     KIT.sea(g);
-    const strip = new THREE.BoxGeometry(SPAN * S, .6, S), grass = KIT.lit(0x6ed06a), water = KIT.lit(0x39c6e8), deep = KIT.lit(0x2fb3d8), sand = KIT.lit(0xffe1a0);
+    const strip = new THREE.BoxGeometry(SPAN * S, .6, S), grass = KIT.lit(0x6ed06a), water = KIT.lit(0xc4f5e4), shallow = KIT.lit(0xb2ecdb), deep = KIT.lit(0x123f86), sand = KIT.lit(0xffe1a0);
+    const foam = new THREE.BoxGeometry(SPAN * S, .06, .14), white = KIT.plain(0xdff3ff), pebble = new THREE.CylinderGeometry(.22, .26, .08, 10), stone = KIT.lit(0xe6d3a3);
     const hull = [0xff3d9a, 0xffd23f, 0x58c7f5, 0xff8a3d];
     const movers = all.map((lane, row) => {
-      KIT.add(g, strip, lane.kind === 'bank' ? row === ROWS ? sand : grass : row % 2 ? water : deep, 0, -.45, -row * S);
+      KIT.add(g, strip, lane.kind === 'bank' ? row === ROWS ? sand : grass : lane.kind === 'log' ? deep : row % 2 ? water : shallow, 0, -.45, -row * S);
+      // Pale shallows with pebbles can be waded (mind the boats); dark water with foam edges drowns you: ride a log.
+      if (lane.kind === 'log') for (const edge of [-.43, .43]) KIT.add(g, foam, white, 0, -.13, -(row + edge) * S);
+      if (lane.kind === 'boat') for (let x = -HALF - 2; x <= HALF + 2; x++) KIT.add(g, pebble, stone, (x + (row % 3 - 1) * .25) * S, -.14, -(row + (x % 2) * .18) * S);
       return lane.items.map((_, i) => {
         if (lane.kind === 'log') {
           const m = KIT.prop('log', 0xffffff, lane.len * S, 1.4, 1.4);
@@ -81,7 +85,7 @@
       race.group.add(mark);
       skyDome.set(placeSky(myWorld()));
       $('jump').style.display = 'none';
-      pop('Tap to hop!', '#ffffff');
+      pop('Pale water: wade. Dark water: ride a log!', '#ffffff');
     },
     tick(now, dt) {
       const t = miniClock(now), me = race.cars.get(myId), time = Math.max(0, t);
@@ -99,7 +103,7 @@
           if (wet) {
             spray.burst(me.mesh.position, 40, 0xe8fbff, 9);
             SOUND.play('splash');
-            pop('Splash!', '#bfefff');
+            pop(lane.kind === 'log' ? 'Deep water! Stay on the logs' : 'Bonk! A boat got you', '#bfefff');
             Object.assign(o, { x: Math.max(-HALF, Math.min(HALF, Math.round(o.x))), row: o.safe, wait: .9 });
             o.from = { x: o.x, row: o.row };
           }

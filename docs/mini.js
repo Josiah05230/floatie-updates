@@ -18,7 +18,35 @@ const KIT = (() => {
     return m;
   }
   // Look down on a board this wide and deep (half sizes), with room for the buttons.
+  // Something to look at round the board: islands, rocks, buoys and ducks bobbing in the sea.
+  function decor(g, halfW, halfH, x, z) {
+    let n = 7;
+    const rnd = () => (n = n * 48271 % 2147483647) / 2147483647;
+    const ring = new THREE.Group();
+    const put = (name, colour, size, px, pz, y) => {
+      const m = prop(name, colour, size);
+      m.position.set(x + px, y, z + pz);
+      m.rotation.y = rnd() * 7;
+      ring.add(m);
+    };
+    // Above and below the board, where a tall screen has room to spare.
+    for (const s of [-1, 1]) {
+      const far = halfH * 1.08;
+      put('isle', 0xffffff, halfW * .2, s * halfW * .55, s * (far + halfW * .35), -2);
+      put('palm', 0xffffff, halfW * .14, s * halfW * .6, s * (far + halfW * .32), -1.2);
+      put('cloud', 0xffffff, halfW * .07, -s * halfW * .7, s * (far + halfW * .8), -1);
+      for (let i = 0; i < 7; i++)
+        put(['rock', 'buoy', 'duck'][i % 3], [0xbfc6d2, 0xff3d9a, 0xffd42a][i % 3], halfW * (.045 + rnd() * .04), (rnd() * 2 - 1) * halfW, s * (far + rnd() * halfW * .9), -1.9);
+    }
+    // And a few down the sides for wide screens.
+    for (let i = 0; i < 12; i++)
+      put(['rock', 'buoy', 'duck'][i % 3], [0xbfc6d2, 0xff3d9a, 0xffd42a][i % 3], halfW * .07, (i % 2 ? 1 : -1) * halfW * (1.2 + rnd()), (rnd() * 2 - 1) * halfH, -1.9);
+    g.add(ring);
+    g.userData.decor = ring;
+  }
   function over(halfW, halfH, x = 0, z = 0, tilt = .36) {
+    if (race?.group && !race.group.userData.decor) decor(race.group, halfW, halfH, x, z);
+    else if (race?.group) race.group.userData.decor.position.y = Math.sin(clock.value * 1.5) * .08;
     const t = Math.tan(55 / 2 * Math.PI / 180), far = Math.max(halfW / (t * camera.aspect), halfH / t);
     camera.position.set(x, far * .93, z + far * tilt);
     camera.lookAt(x, 0, z);

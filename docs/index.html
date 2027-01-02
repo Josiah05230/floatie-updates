@@ -29,9 +29,27 @@ input{width:100%;background:#1F2125;border:1px solid #33363C;border-radius:16px;
 button{background:#1F2125;border:1px solid #33363C;border-radius:16px;color:#ECEEF1;font:inherit;padding:12px;min-height:52px}
 button.go{background:#4CC38A;color:#0B0B0D;font-size:22px;width:100%;max-width:440px;border:0}
 button.on{border-color:#4CC38A}
-#mix{display:flex;gap:8px;margin-bottom:8px}
-#mix button{flex:1;padding:6px}
+#rmode{margin-bottom:8px}
+#custom[hidden]{display:none}
+#slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+#slots button{display:flex;align-items:center;justify-content:center;gap:4px;padding:2px;font-size:12px;min-height:52px;min-width:0;overflow:hidden}
+#slots img{width:44px;height:44px;flex:none}
+#slots button.sel{border:2px solid #D0262E}
+#rider-name{font-size:16px;padding:8px;margin-bottom:8px}
+#mix{display:flex;gap:6px;margin-bottom:8px;align-items:center}
+#mix img{width:56px;height:56px;flex:none}
+#mix button{flex:1;padding:4px;min-width:0}
 #mix button.sel{border:2px solid #D0262E}
+#banners{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#banners button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;font-size:12px}
+#banners canvas{width:100%;border-radius:8px}
+#banners button.sel{border:2px solid #D0262E}
+#banners button.lock canvas{filter:grayscale(1) brightness(.45)}
+#drawer{background:rgba(11,11,13,.96);justify-content:center;z-index:7}
+#ban-pad{width:min(92vw,420px);aspect-ratio:4;border-radius:18px;border:3px solid #4CC38A;touch-action:none}
+#ban-inks{display:flex;gap:8px}
+#ban-inks button{width:32px;height:32px;min-height:0;padding:0;border-radius:50%;flex:none}
+#ban-inks button.sel{border:3px solid #fff}
 #grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #capsule{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:72px;font-size:18px}
 #capsule svg{width:34px;height:34px}
@@ -331,14 +349,17 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 
 <div class="screen" id="outfit">
   <div class="seg" id="tabs"></div>
-  <div class="panel" data-tab="Rider"><div id="mix"><button data-part="all">Rider</button><button data-part="head">Head swap</button></div><div id="grid"></div></div>
+  <div class="panel" data-tab="Rider"><div class="seg" id="rmode"><button data-mode="riders">Riders</button><button data-mode="custom">Custom</button></div><div id="custom"><div id="slots"></div><input id="rider-name" maxlength="12" placeholder="Name this rider" autocomplete="off"><div id="mix"><img id="wearing" alt=""><button data-part="hat">Hat</button><button data-part="head">Head</button><button data-part="body">Body</button><button data-part="float">Float</button></div></div><div id="grid"></div></div>
   <div class="panel" data-tab="Ride"><div class="looks" id="rides"></div></div>
   <div class="panel" data-tab="Ride"><div id="rings"></div></div>
+  <div class="panel" data-tab="Name"><div id="banners"></div></div>
   <div class="panel" data-tab="Place"><div class="looks" id="worlds"></div></div>
   <div class="panel" data-tab="Shop"><button id="capsule"></button><div id="perks"></div><div id="styles"></div></div>
   <div class="small" id="o-msg"></div>
   <button class="go" id="outfit-close" data-icon="check-circle" aria-label="Done"></button>
 </div>
+
+<div class="screen" id="drawer"><canvas id="ban-pad" width="256" height="64"></canvas><div id="ban-inks"></div><div class="row"><button id="ban-cancel">Back</button><button id="ban-clear">Clear</button></div><button class="go" id="ban-use">Use it</button></div>
 
 <div id="speedfx"></div>
 <div id="soap"></div>
@@ -502,6 +523,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 <script src="net.js"></script>
 <script src="icons.js"></script>
 <script src="selfie.js"></script>
+<script src="banner.js"></script>
 <script src="chat.js"></script>
 <script src="friends.js"></script>
 <script src="game.js"></script>

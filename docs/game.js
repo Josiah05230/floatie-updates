@@ -190,7 +190,7 @@ const SOCIAL = (location.protocol === 'https:' || location.hostname === '127.0.0
   && (!navigator.webdriver || !!localStorage.getItem('ff.testfriends'));
 const myFriendCode = () => store.get('account', null)?.code || (window.Android && Android.friendCode ? Android.friendCode() : '');
 // Each phone also remembers its own record, so unlocks follow a player to another host.
-const hello = () => toHost({ t: 'hello', key, fc: myFriendCode(), name: $('name').value.trim() || 'Player', skin, head: store.get('head', null), ring: cfg.ring, ride: looks.ride, perk: store.get('perk', null), face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
+const hello = () => toHost({ t: 'hello', key, fc: myFriendCode(), name: $('name').value.trim() || 'Player', skin, head: store.get('head', null), ring: cfg.ring, ride: looks.ride, banner: store.get('banner', 'plain'), art: store.get('banner') === 'draw' ? store.get('art', null) : null, perk: store.get('perk', null), face: skin === 'selfie' ? store.get('face', null) : null, ...store.get('record', {}) });
 
 // Closing or switching apps does not always drop the connection, so a phone on screen says it is here.
 const sayHere = () => { if (!HOST && answered && !kicked && !document.hidden) send({ t: 'here' }); };
@@ -268,7 +268,7 @@ function hostGot(id, m) {
     const bought = key => Array.isArray(m.owned) && m.owned.includes(key);
     const ok = RACERS.byId[m.skin] && (RACERS.earned(RACERS.byId[m.skin], w, playsOf(k), m) || bought('skin:' + m.skin));
     if (!H.players.has(id)) toOne(id, { t: 'chatlog', list: CHAT.history() });
-    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', head: RACERS.canMix(m.head) && (RACERS.earned(RACERS.byId[m.head], w, playsOf(k), m) || bought('skin:' + m.head)) ? m.head : null, ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && (RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) || bought('ride:' + m.ride)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '', perk: PERKS.some(p => p.id === m.perk) && bought('perk:' + m.perk) ? m.perk : null, stats: { wins: w, plays: playsOf(k), ...cleanStats(m) } });
+    H.players.set(id, { id, key: k, name: String(m.name).slice(0, 12), skin: ok ? m.skin : 'duck', head: String(m.head || '').split('.').slice(0, 2).map(x => RACERS.canMix(x) && (RACERS.earned(RACERS.byId[x], w, playsOf(k), m) || bought('skin:' + x)) ? x : '').join('.') || null, ring: RACERS.colours.includes(m.ring) ? m.ring : null, ride: RACERS.rideById[m.ride] && (RACERS.earned(RACERS.rideById[m.ride], w, playsOf(k)) || bought('ride:' + m.ride)) ? m.ride : 'tube', face: ok && m.skin === 'selfie' && isFace(m.face) ? m.face : null, banner: BANNER.byId[m.banner] && BANNER.earned(BANNER.byId[m.banner], w, playsOf(k)) ? m.banner : 'plain', art: m.banner === 'draw' && isFace(m.art) && m.art.length < 30000 ? m.art : null, fc: /^[A-Z0-9]{6}$/.test(m.fc) ? m.fc : '', perk: PERKS.some(p => p.id === m.perk) && bought('perk:' + m.perk) ? m.perk : null, stats: { wins: w, plays: playsOf(k), ...cleanStats(m) } });
     toOne(id, { t: 'you', id, wins: w, plays: playsOf(k) });
     rejoin(id, k);
     return sendLobby();
@@ -330,7 +330,7 @@ function take(k) {
 }
 // Which floatie a connection is steering: after a rejoin it is no longer the connection's own id.
 const racerOf = conn => H.race && [...H.race.ents.values()].find(e => e.conn === conn);
-const entsMsg = ents => [...ents.values()].map(({ id, name, skin, head, ring, ride, face, lane, perk, team, bot }) => ({ id, name, skin, head, ring, ride, face, lane, perk, team, skill: bot?.skill }));
+const entsMsg = ents => [...ents.values()].map(({ id, name, skin, head, ring, ride, face, banner, art, lane, perk, team, bot }) => ({ id, name, skin, head, ring, ride, face, banner, art, lane, perk, team, skill: bot?.skill }));
 const raceMsg = R => ({ t: 'race', taken: R.taken && [...R.taken], game: R.game, course: R.course, level: R.level, seed: R.seed, len: R.len, kind: R.kind, items: R.items, bump: R.bump, ents: entsMsg(R.ents) });
 function rejoin(conn, k) {
   const R = H.race, e = R && [...R.ents.values()].find(x => !x.bot && !x.done && x.key === k && x.conn !== conn);
@@ -366,10 +366,10 @@ function startGun(R) {
 function hostStart() {
   if (H.race || !H.players.size) return;
   const ents = new Map();
-  for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, head: p.head, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk });
+  for (const p of H.players.values()) ents.set(p.id, { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, head: p.head, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk, banner: p.banner, art: p.art });
   for (const p of H.recent?.values() || []) {
     if (Date.now() - p.at > 10000 || [...ents.values()].some(e => e.key === p.key)) continue;
-    const e = { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, head: p.head, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk };
+    const e = { id: p.id, conn: p.id, key: p.key, name: p.name, skin: p.skin, head: p.head, ring: p.ring, ride: p.ride, face: p.face, perk: p.perk, banner: p.banner, art: p.art };
     e.away = setTimeout(() => dropRacer(e.id), HOLD);
     ents.set(e.id, e);
     LOG(p.name + ' away at the start, floatie held');
@@ -745,11 +745,16 @@ function leavePool() {
 
 // ---------- race ----------
 function newCar(e) {
-  const car = { team: e.team, perk: e.perk, id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: e.perk === 'boost' ? 1.6 : 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
+  const car = { mass: RACERS.mass(e.skin), team: e.team, perk: e.perk, id: e.id, name: e.name, bot: e.id.startsWith('bot'), s: 4, a: e.lane * RIM * .8, va: 0, v: 8, boost: e.perk === 'boost' ? 1.6 : 0, cool: 0, stun: 0, air: null, hit: new Set(), net: null, mesh: new THREE.Group() };
   car.body = RACERS.make(e.skin, TEAM_RING[e.team] ?? e.ring, e.face, e.ride, e.head);
   car.body.scale.setScalar(1.3);                    // big, easy-to-read floaties
   car.shadow = FX_MESH.shadow();
   car.mesh.add(car.body, car.shadow);
+  if (e.id !== myId && e.name) {
+    const tag = BANNER.sprite(e.banner, e.name, e.art);
+    tag.position.y = 3.3;
+    car.mesh.add(tag);
+  }
   return car;
 }
 const r1 = x => Math.round(x * 100) / 100;
@@ -878,6 +883,7 @@ function place(car, dt) {
       car.flying.lerp(tmp.set(n[2], n[3], n[4]), k);
     } else {
       car.flying = null;
+      car.va = Math.max(-6, Math.min(6, (n[1] - car.a) * 10));      // how fast they are swerving, for bumps
       car.a += (n[1] - car.a) * k;
       // Where they are by now, not where they were when they said it (plus the .1 s the easing trails by).
       const [v, at] = car.moving || [0, 0], ahead = v * (Math.max(0, Math.min(.6, (hostNow() - at) / 1000)) + (v ? .1 : 0)),
@@ -1306,19 +1312,61 @@ function offer(kind, x, how, redraw) {
   };
   say(x.cost ? `${how} ` : `${how} or `, buy, ' ', coinText(purse()));
 }
-// The Rider tab picks a whole rider, or just a head to put on the one you have.
-let heads = false;
-for (const b of $('mix').children) b.onclick = () => { heads = b.dataset.part === 'head'; say(); drawGrid(); };
+// The Rider tab picks a ready-made rider, or builds your own out of a hat, a head, a body and a float.
+let mode = 'riders', part = 'hat';
+for (const b of $('rmode').children) b.onclick = () => { mode = b.dataset.mode; say(); drawGrid(); };
+for (const b of $('mix').querySelectorAll('button')) b.onclick = () => { part = b.dataset.part; say(); drawGrid(); };
+// What each section is made of now, and putting one rider's section on.
+function wearing() { const [h, t] = RACERS.mix(skin, store.get('head', null)); return { body: skin, head: h, hat: t }; }
+function dress(now) {
+  skin = now.body; store.set('skin', skin);
+  store.set('head', RACERS.canMix(skin) && (now.head !== skin || now.hat !== skin) ? `${now.head === skin ? '' : now.head}.${now.hat === skin ? '' : now.hat}` : null);
+}
+// Three places to keep riders of your own; the second and third are earned.
+const SLOTS = [0, 5, 15];
+const customs = () => store.get('customs', []);
+const slotNow = () => Math.min(store.get('slot', 0), SLOTS.filter(n => myPlays >= n).length - 1);
+function keep(name) {
+  const all = customs(), i = slotNow();
+  all[i] = { name: name ?? all[i]?.name ?? '', skin, head: store.get('head', null), ride: looks.ride };
+  store.set('customs', all);
+}
+function drawSlots() {
+  const all = customs(), now = slotNow();
+  $('slots').replaceChildren(...SLOTS.map((plays, i) => {
+    const b = document.createElement('button'), c = all[i], locked = myPlays < plays;
+    b.className = i === now ? 'sel' : '';
+    if (c) b.innerHTML = `<img src="${thumb(c.skin, cfg.ring, null, c.ride, c.head)}" alt="">`;
+    b.append(locked ? `${plays} races` : c?.name || `Rider ${i + 1}`);
+    b.onclick = () => {
+      if (locked) return say(`Play ${plays - myPlays} more to open this one `);
+      store.set('slot', i);
+      if (c) { skin = c.skin; store.set('skin', skin); store.set('head', c.head); looks.ride = c.ride; store.set('ride', c.ride); } else keep();
+      say(); drawGrid(); drawLooks(); hello();
+    };
+    return b;
+  }));
+  $('rider-name').value = all[now]?.name || '';
+}
+$('rider-name').oninput = () => keep($('rider-name').value.trim());
+$('rider-name').onchange = () => drawSlots();
 function drawGrid() {
-  const g = $('grid'), head = store.get('head', null);
+  const g = $('grid'), now = wearing(), swap = mode === 'custom';
   g.textContent = '';
-  for (const b of $('mix').children) b.classList.toggle('sel', (b.dataset.part === 'head') === heads);
-  for (const r of RACERS.list) {
-    if (heads && !RACERS.canMix(r.id)) continue;
+  $('custom').hidden = !swap;
+  for (const b of $('rmode').children) b.classList.toggle('sel', b.dataset.mode === mode);
+  for (const b of $('mix').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.part === part);
+  if (swap) {
+    drawSlots();
+    $('wearing').src = thumb(skin, cfg.ring, skin === 'selfie' ? store.get('face', null) : null, looks.ride, store.get('head', null));
+  }
+  const float = swap && part === 'float';
+  for (const r of float ? [] : RACERS.list) {
+    if (swap && !RACERS.canMix(r.id)) continue;
     const b = document.createElement('button'), locked = !has('skin', r);
     const need = r.cap ? 'Capsule' : r.cost ? `${r.cost} coins` : r.plays ? `${r.plays} race${r.plays > 1 ? 's' : ''}` : `${r.wins} win${r.wins > 1 ? 's' : ''}`;
     if (locked && r.secret) continue;
-    b.className = 'tile' + (locked ? ' lock' : '') + (r.id === (heads ? head || skin : skin) ? ' sel' : '');
+    b.className = 'tile' + (locked ? ' lock' : '') + (r.id === (swap ? now[part] : skin) ? ' sel' : '');
     b.dataset.id = r.id;
     const face = r.id === 'selfie' && !locked ? store.get('face', null) : null;
     b.innerHTML = `<img src="${thumb(r.id, cfg.ring, face)}" alt=""><span>${locked ? need : r.name}</span>`;
@@ -1326,9 +1374,9 @@ function drawGrid() {
       if (locked && r.cap) return say('Found in the capsule machine, in the Shop tab ', coinText(purse()));
       if (locked) return offer('skin', r, r.cost ? 'Coins only:' : r.plays ? `Play ${r.plays - myPlays} more` : `Win ${r.wins - myWins} more`, drawGrid);
       say();
-      if (heads) {
-        if (!RACERS.canMix(skin)) return say('This rider keeps its own head');
-        store.set('head', r.id === skin ? null : r.id); drawGrid(); drawLooks(); return hello();
+      if (swap) {
+        // A one-off shape cannot be mixed into: take the whole of the new one first.
+        dress({ ...(RACERS.canMix(skin) ? now : { body: r.id, head: r.id, hat: r.id }), [part]: r.id }); keep(); drawGrid(); drawLooks(); return hello();
       }
       const wear = () => { skin = r.id; store.set('skin', skin); store.set('head', null); drawGrid(); drawLooks(); hello(); };
       // The selfie rider takes a picture the first time, and again if tapped while already on.
@@ -1337,7 +1385,36 @@ function drawGrid() {
     };
     g.append(b);
   }
-  paged(g, 8);
+  for (const x of float ? RACERS.rides : []) {
+    const b = document.createElement('button'), locked = !has('ride', x);
+    const need = x.plays ? `${x.plays} races` : `${x.wins} win${x.wins > 1 ? 's' : ''}`;
+    b.className = 'tile' + (locked ? ' lock' : '') + (looks.ride === x.id ? ' sel' : '');
+    b.innerHTML = `<img src="${thumb(skin, cfg.ring, null, x.id, store.get('head', null))}" alt=""><span>${locked ? need : x.name}</span>`;
+    b.onclick = () => {
+      if (locked) return offer('ride', x, x.plays ? `Play ${x.plays - myPlays} more` : `Win ${x.wins - myWins} more`, drawGrid);
+      say(); looks.ride = x.id; store.set('ride', x.id); keep(); drawGrid(); drawLooks(); hello();
+    };
+    g.append(b);
+  }
+  paged(g, swap ? 4 : 8);
+}
+function drawBanners() {
+  const box = $('banners'), on = store.get('banner', 'plain'), name = $('name').value.trim() || 'Player';
+  box.textContent = '';
+  for (const x of BANNER.list) {
+    const b = document.createElement('button'), locked = !BANNER.earned(x, myWins, myPlays);
+    b.className = (on === x.id ? 'sel' : '') + (locked ? ' lock' : '');
+    b.append(BANNER.canvas(locked && x.secret ? 'plain' : x.id, locked && x.secret ? '???' : name, store.get('art', null)), locked ? (x.secret ? 'Secret' : BANNER.need(x)) : x.name);
+    b.onclick = () => {
+      if (locked) return say(x.secret ? 'Keep playing to find out ' : `Opens at ${BANNER.need(x)} `);
+      const use = () => { store.set('banner', x.id); say(); drawBanners(); hello(); };
+      // Tapping Draw it again opens the pad so it can be changed.
+      if (x.id === 'draw' && (!store.get('art', null) || on === 'draw')) return BANNER.open(store.get('art', null), url => { store.set('art', url); use(); });
+      use();
+    };
+    box.append(b);
+  }
+  paged(box, 8);
 }
 const looks = { world: store.get('world', 'water'), ride: store.get('ride', 'tube') };
 // Someone who had picked a slide paint keeps it: it is a place now.
@@ -1388,11 +1465,11 @@ function drawLooks() {
 let tab = 'Rider';
 function drawTabs() {
   $('tabs').textContent = '';
-  const ICON = { Rider: 'account', Ride: 'tire', Place: 'map', Shop: 'gift' };
-  for (const t in ICON) $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; say(); drawShop(); drawTabs(); } }));
+  const ICON = { Rider: 'account', Ride: 'tire', Name: 'tag', Place: 'map', Shop: 'gift' };
+  for (const t in ICON) $('tabs').append(Object.assign(document.createElement('button'), { innerHTML: iconSvg(ICON[t]), ariaLabel: t, className: t === tab ? 'sel' : '', onclick: () => { tab = t; say(); drawShop(); drawBanners(); drawTabs(); } }));
   for (const p of document.querySelectorAll('[data-tab]')) p.hidden = p.dataset.tab !== tab;
 }
-$('outfit-btn').onclick = () => { drawSettings(); drawGrid(); drawLooks(); drawShop(); $('outfit').classList.add('on'); };
+$('outfit-btn').onclick = () => { drawSettings(); drawBanners(); drawGrid(); drawLooks(); drawShop(); $('outfit').classList.add('on'); };
 $('outfit-close').onclick = () => $('outfit').classList.remove('on');
 $('game-btn').onclick = () => { drawArcade(); $('picker').classList.add('on'); };
 $('picker-close').onclick = () => $('picker').classList.remove('on');
